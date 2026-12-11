@@ -10,6 +10,9 @@ from .constants import (BAUD_MAX, BAUD_MIN, FILTER_RULE_LEN, PORT_RECORD_LEN,
 
 
 def _check_id_width(id_value: int, id_type: IdType) -> None:
+    # models accept raw ints (0/1) as well as IdType members — normalize so
+    # the error path never hits AttributeError on .name (Bugbot round 2)
+    id_type = IdType(id_type)
     limit = 0x7FF if id_type == IdType.STANDARD else 0x1FFFFFFF
     if not 0 <= id_value <= limit:
         raise ValueError(
