@@ -108,7 +108,7 @@ canbridge4 --port /dev/ttyACM0 set-port 0 --baud 500000 --forward 1,2 --term tru
 canbridge4 --port /dev/ttyACM0 filters 0
 canbridge4 --port /dev/ttyACM0 set-filter 0 0 --id 0x18FF50E5 --id-type EXTENDED
 canbridge4 --port /dev/ttyACM0 remaps 0
-canbridge4 --port /dev/ttyACM0 set-remap 0 0 --src 0x1871 --des 0x0F011871 --src-port 1
+canbridge4 --port /dev/ttyACM0 set-remap 0 0 --src 0x123 --des 0x0F010123 --src-port 1 --src-id-type STANDARD --des-id-type EXTENDED
 canbridge4 --port /dev/ttyACM0 diag 3
 canbridge4 --port /dev/ttyACM0 clear-diag 3
 ```
