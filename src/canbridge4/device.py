@@ -4,7 +4,7 @@ from __future__ import annotations
 from .codec import decode_u32
 from .constants import (DEVICE_ID_WORD, HANDSHAKE_READ, MAX_RULES, REG_FILTER,
                         REG_MIRROR, REG_PORT, REG_REMAP, REG_STATUS,
-                        FILTER_RULE_LEN, REMAP_RULE_LEN)
+                        FILTER_RULE_LEN, PORT_RECORD_LEN, REMAP_RULE_LEN)
 from .models import Diagnostics, FilterRule, PortConfig, RemapRule
 from .transport import SerialTransport, TransportError
 
@@ -82,7 +82,18 @@ class CANBridge4:
     def write_port(self, cfg: PortConfig, verify: bool = True) -> None:
         _check_port(cfg.port)
         cfg.validate()
-        blob = cfg.pack()
+        # Blob-level read-modify-write: overlay only the modeled bytes and
+        # preserve everything else (10..13, 17..19 are undocumented — every
+        # capture holds zeros there, but zeroing them on write is unproven).
+        modeled = cfg.pack()
+        cur = self._t.read_reg(REG_PORT, cfg.port + 1)
+        if len(cur) != PORT_RECORD_LEN:
+            raise DeviceError(
+                f"port {cfg.port} record length {len(cur)} != {PORT_RECORD_LEN}")
+        blob = bytearray(cur)
+        blob[0:10] = modeled[0:10]
+        blob[14:17] = modeled[14:17]
+        blob = bytes(blob)
         self._t.write_reg(REG_PORT, cfg.port + 1, blob)
         if verify:
             back = self._t.read_reg(REG_PORT, cfg.port + 1)

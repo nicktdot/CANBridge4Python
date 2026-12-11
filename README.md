@@ -132,9 +132,10 @@ with CANBridge4.open("/dev/ttyACM0") as br:
     cfg.remote_filter = True
     br.write_port(cfg)                  # write + read-back verify
 
-    # ID filter whitelist
+    # ID filter whitelist (pass_count is a nibble, 0..15; wider encodings
+    # are unverified — see issue #9)
     br.write_filter(0, 0, FilterRule(id_type=IdType.EXTENDED, id=0x0F010000,
-                                     pass_count=0x10000))
+                                     pass_count=1))
 
     # ID remap (range -> range)
     br.write_remap(0, 0, RemapRule(src_id=0x0000, des_id=0x0F010000,
