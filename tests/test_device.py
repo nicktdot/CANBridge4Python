@@ -46,6 +46,10 @@ def test_port_routing_encoding():
     assert cfg.pack()[14] == 0x70
     assert PortConfig(port=3, enabled=False).pack()[14] == 0x00
     assert PortConfig(port=3, enabled=True).pack()[14] == 0x80
+    # live-proven commissioned pair: CAN0 <-> CAN3
+    assert PortConfig(port=0, enabled=True, forward_to={3}).pack()[14] == 0x90
+    assert PortConfig(port=3, enabled=True, forward_to={0}).pack()[14] == 0x90
+    assert PortConfig(port=0, enabled=True, forward_to={3}).routing_raw() == 0x09
 
 
 def test_filter_roundtrip():

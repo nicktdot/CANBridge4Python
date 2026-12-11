@@ -68,14 +68,14 @@ PORT_TSEG2 = 2                   # b2  expert TSEG2 x0x10
 PORT_SJW = 3                     # b3  expert SJW x0x10
 PORT_BUSOFF_BRG = 4              # b4..5 u16: Bus-Off recovery ms (preset) | BRP (expert), x0x10
 PORT_BAUD = 6                    # b6..9 u32 LE ns: baud in bps
-PORT_ROUTING = 14                # b14 routing/enable bitmask x0x10
+# b14 routing/enable, TWO domains — do not mix them:
+#   pre-shift (PortConfig.routing_raw, encode_scalar input): bit P = port P
+#     enable (self bit); bit Q != P = forward to port Q.
+#   wire byte = pre-shift value << 4: e.g. CAN0 enabled + forward CAN3 =
+#     pre-shift 0x09 -> wire 0x90 (live-proven).
+PORT_ROUTING = 14
 PORT_REMOTE_FILTER = 15          # b15 drop remote frames x0x10
 PORT_TERMINATION = 16            # b16 120 ohm termination x0x10
-
-# routing byte14 (before the x0x10 shift): bit(4+P) = port P enable (self bit),
-# bit(4+Q) for Q != P = forward to port Q.
-ROUTING_SELF = {p: 1 << (4 + p) for p in range(PORT_COUNT)}
-ROUTING_DEST = {p: 1 << (4 + p) for p in range(PORT_COUNT)}
 
 # --- expert bit-time limits ------------------------------------------------
 BRP_RANGE = (1, 1024)
