@@ -35,10 +35,13 @@ def _parse_bool(s: str) -> bool:
 
 
 def _parse_channel(s: str) -> int:
+    # plain decimal, like the original type=int — int(s, 0) would reject
+    # zero-padded values such as "01" (Bugbot round 2)
     try:
-        v = int(s, 0)
+        v = int(s)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"channel must be 0..3, got {s!r}") from None
+        raise argparse.ArgumentTypeError(
+            f"channel must be an integer 0..3, got {s!r}") from None
     if not 0 <= v <= 3:
         raise argparse.ArgumentTypeError(f"channel must be 0..3, got {s!r}")
     return v

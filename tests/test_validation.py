@@ -95,3 +95,15 @@ def test_refused_write_never_touches_transport():
     with pytest.raises(ValueError):
         br.write_remap(0, 0, RemapRule(src_port=-1))
     assert sim.writes == []
+
+
+def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
+    # Bugbot round 2: models accept raw ints for id_type; the width guard
+    # must still raise ValueError (not AttributeError on .name)
+    with pytest.raises(ValueError):
+        FilterRule(id_type=0, id=0x800).pack()
+    with pytest.raises(ValueError):
+        RemapRule(src_id_type=1, src_id=0x20000000).pack()
+    FilterRule(id_type=0, id=0x7FF).pack()      # raw STANDARD boundary ok
+    with pytest.raises(ValueError):
+        FilterRule(id_type=7, id=0x100).pack()  # invalid type value

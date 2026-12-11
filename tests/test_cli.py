@@ -52,6 +52,11 @@ def test_channel_out_of_range_rejected(rig, capsys):
     assert "Traceback" not in capsys.readouterr().err
 
 
+def test_zero_padded_channel_accepted(rig):
+    # Bugbot round 2: the original type=int accepted "01"; keep that
+    assert run(["diag", "01"]) == 0
+
+
 def test_filters_empty_table_ok(rig, capsys):
     assert run(["filters", "0"]) == 0
     assert capsys.readouterr().out.strip() == ""
