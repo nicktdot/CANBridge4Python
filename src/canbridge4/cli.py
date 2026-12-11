@@ -95,6 +95,10 @@ def cmd_set_port(br, args):
             raise ValueError(
                 "switching expert->preset requires --baud (the stored bps "
                 "field is stale in expert mode)")
+        if cfg.baud_mode == BaudMode.EXPERT and args.busoff is None:
+            raise ValueError(
+                "switching expert->preset requires --busoff (bytes 4-5 held "
+                "BRP; the unpacked bus-off value is the old prescaler)")
         if args.baud is not None:
             cfg.baud = args.baud
         if args.busoff is not None:
