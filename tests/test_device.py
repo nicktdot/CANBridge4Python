@@ -46,6 +46,10 @@ def test_port_routing_encoding():
     assert cfg.pack()[14] == 0x70
     assert PortConfig(port=3, enabled=False).pack()[14] == 0x00
     assert PortConfig(port=3, enabled=True).pack()[14] == 0x80
+    # live-proven commissioned pair: CAN0 <-> CAN3
+    assert PortConfig(port=0, enabled=True, forward_to={3}).pack()[14] == 0x90
+    assert PortConfig(port=3, enabled=True, forward_to={0}).pack()[14] == 0x90
+    assert PortConfig(port=0, enabled=True, forward_to={3}).routing_raw() == 0x09
 
 
 def test_filter_roundtrip():
@@ -98,12 +102,60 @@ def test_remap_roundtrip_high_indices(idx):
     assert back.des_id == 0xB202 + idx and back.count == 1
 
 
+def test_read_filters_empty_slots():
+    # issue #2: fresh simulator slots are all-zero; unpack must not cast enums
+    br, _ = make_bridge()
+    rules = br.read_filters(0)
+    assert len(rules) == 100 and all(not r.valid for r in rules)
+
+
+def test_read_remaps_empty_slots():
+    br, _ = make_bridge()
+    rules = br.read_remaps(0)
+    assert len(rules) == 100 and all(not r.valid for r in rules)
+
+
+def test_cleared_slot_rereads_as_empty():
+    br, _ = make_bridge()
+    br.write_filter(0, 0, FilterRule(id=0xA101))
+    br.clear_filter(0, 0)
+    assert br.read_filter(0, 0).valid is False
+    br.write_remap(0, 0, RemapRule(src_id=0xA101, des_id=0xB202, src_port=1))
+    br.clear_remap(0, 0)
+    assert br.read_remap(0, 0).valid is False
+
+
+def test_never_written_ff_slot_reads_as_empty():
+    br, sim = make_bridge()
+    sim.regs[(0x4, 1)] = bytes([0xFF]) * 11
+    sim.regs[(0x5, 1)] = bytes([0xFF]) * 18
+    assert br.read_filter(0, 0).valid is False
+    assert br.read_remap(0, 0).valid is False
+
+
 def test_diagnostics_read_and_clear():
     br, sim = make_bridge()
     d = br.read_diagnostics(3)
     assert d.port == 3
     br.clear_diagnostics(3)
     assert sim.regs[(0x3, 4)] == bytes(28)
+
+
+def test_write_port_preserves_undocumented_bytes():
+    # issue #9: bytes 10..13 and 17..19 are undocumented; a write must not
+    # zero device state it does not model
+    br, sim = make_bridge()
+    rec = bytearray(sim.regs[(0x2, 1)])
+    rec[10:14] = b"\xDE\xAD\xBE\xEF"
+    rec[17:20] = b"\x12\x34\x56"
+    sim.regs[(0x2, 1)] = bytes(rec)
+    cfg = br.read_port(0)
+    cfg.baud = 250000
+    br.write_port(cfg)
+    stored = sim.regs[(0x2, 1)]
+    assert stored[10:14] == b"\xDE\xAD\xBE\xEF"
+    assert stored[17:20] == b"\x12\x34\x56"
+    assert br.read_port(0).baud == 250000
 
 
 def test_write_port_rejects_bad_baud():

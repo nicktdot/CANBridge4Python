@@ -9,6 +9,14 @@ from .constants import (BAUD_MAX, BAUD_MIN, FILTER_RULE_LEN, PORT_RECORD_LEN,
                         REMAP_RULE_LEN, BaudMode, DesFrame, FrameType, IdType)
 
 
+def _check_id_width(id_value: int, id_type: IdType) -> None:
+    limit = 0x7FF if id_type == IdType.STANDARD else 0x1FFFFFFF
+    if not 0 <= id_value <= limit:
+        raise ValueError(
+            f"CAN ID 0x{id_value:X} does not fit {id_type.name} "
+            f"(max 0x{limit:X})")
+
+
 @dataclass
 class PortConfig:
     port: int                          # 0..3
@@ -18,6 +26,10 @@ class PortConfig:
     forward_to: set[int] = field(default_factory=set)   # destination port indices
     termination: bool = True
     remote_filter: bool = False
+    # Wire bytes 4-5 are MODE-MULTIPLEXED: Bus-Off recovery ms in preset mode,
+    # BRP in expert mode. unpack fills BOTH fields from the same bytes; pack
+    # selects by baud_mode. Never switch baud_mode without setting the fields
+    # of the target mode, or the old mode's value is programmed as the new one.
     busoff_ms: int = 0                 # preset mode: Bus-Off recovery limit (ms)
     # expert bit-time (used when baud_mode == EXPERT)
     brp: int = 9
@@ -72,6 +84,13 @@ class PortConfig:
             raise ValueError(f"baud {self.baud} outside {BAUD_MIN}..{BAUD_MAX}")
         if not 0 <= self.port <= 3:
             raise ValueError("port must be 0..3")
+        for q in self.forward_to:
+            if not 0 <= q <= 3:
+                raise ValueError(f"forward_to port {q} outside 0..3")
+            if q == self.port:
+                raise ValueError(
+                    "forward_to must not contain the port itself (self is the "
+                    "enable bit, not a forward destination)")
         if self.baud_mode == BaudMode.EXPERT:
             from .constants import BRP_RANGE, SJW_RANGE, TSEG1_RANGE, TSEG2_RANGE
             for name, val, (lo, hi) in (
@@ -89,7 +108,15 @@ class FilterRule:
     id: int = 0
     pass_count: int = 1
 
+    def validate(self) -> None:
+        _check_id_width(self.id, self.id_type)
+        if not 0 <= self.pass_count <= 15:
+            raise ValueError(
+                f"pass_count {self.pass_count} outside 0..15 (byte 7 is a "
+                "x0x10 nibble; wider encodings are unverified)")
+
     def pack(self) -> bytes:
+        self.validate()
         b = bytearray(FILTER_RULE_LEN)
         b[0] = encode_scalar(int(self.valid))
         b[1] = encode_scalar(int(self.id_type))
@@ -102,6 +129,10 @@ class FilterRule:
     def unpack(cls, blob: bytes) -> "FilterRule":
         if len(blob) < FILTER_RULE_LEN:
             raise ValueError(f"filter rule too short: {len(blob)}")
+        # empty slot: valid nibble 0 (covers all-zero/cleared records) or
+        # never-written 0xFF fill — other fields are meaningless, do not cast
+        if decode_scalar(blob[0]) == 0 or all(b == 0xFF for b in blob):
+            return cls(valid=False)
         return cls(
             valid=bool(decode_scalar(blob[0])),
             id_type=IdType(decode_scalar(blob[1])),
@@ -123,7 +154,16 @@ class RemapRule:
     count: int = 1
     src_port: int = 0                  # 0-based source port; wire = (src_port+1)
 
+    def validate(self) -> None:
+        _check_id_width(self.src_id, self.src_id_type)
+        _check_id_width(self.des_id, self.des_id_type)
+        if not 0 <= self.src_port <= 3:
+            raise ValueError(f"src_port {self.src_port} outside 0..3")
+        if self.count < 1:
+            raise ValueError(f"count must be >= 1, got {self.count}")
+
     def pack(self) -> bytes:
+        self.validate()
         b = bytearray(REMAP_RULE_LEN)
         b[0] = encode_scalar(int(self.valid))
         b[1] = encode_scalar(int(self.src_id_type))
@@ -140,6 +180,10 @@ class RemapRule:
     def unpack(cls, blob: bytes) -> "RemapRule":
         if len(blob) < REMAP_RULE_LEN:
             raise ValueError(f"remap rule too short: {len(blob)}")
+        # empty slot: valid nibble 0 (covers all-zero/cleared records) or
+        # never-written 0xFF fill — other fields are meaningless, do not cast
+        if decode_scalar(blob[0]) == 0 or all(b == 0xFF for b in blob):
+            return cls(valid=False)
         return cls(
             valid=bool(decode_scalar(blob[0])),
             src_id_type=IdType(decode_scalar(blob[1])),

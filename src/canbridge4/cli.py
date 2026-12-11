@@ -12,7 +12,7 @@ import argparse
 import sys
 
 from . import __version__
-from .constants import DesFrame, FrameType, IdType
+from .constants import BaudMode, DesFrame, FrameType, IdType
 from .device import CANBridge4, DeviceError
 from .models import FilterRule, RemapRule
 from .transport import TransportError
@@ -22,6 +22,26 @@ def _parse_ports(s: str) -> set[int]:
     if not s:
         return set()
     return {int(x) for x in s.split(",") if x.strip() != ""}
+
+
+def _parse_bool(s: str) -> bool:
+    v = s.strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    raise argparse.ArgumentTypeError(
+        f"expected true/false/yes/no/1/0, got {s!r}")
+
+
+def _parse_channel(s: str) -> int:
+    try:
+        v = int(s, 0)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"channel must be 0..3, got {s!r}") from None
+    if not 0 <= v <= 3:
+        raise argparse.ArgumentTypeError(f"channel must be 0..3, got {s!r}")
+    return v
 
 
 def _open(args) -> CANBridge4:
@@ -43,8 +63,40 @@ def cmd_ports(br, args):
 
 def cmd_set_port(br, args):
     cfg = br.read_port(args.channel)
-    if args.baud is not None:
-        cfg.baud = args.baud
+    target_expert = (args.mode == "expert") if args.mode else (
+        cfg.baud_mode == BaudMode.EXPERT)
+    expert_flags = any(v is not None for v in
+                       (args.brp, args.tseg1, args.tseg2, args.sjw))
+    if target_expert:
+        if args.baud is not None:
+            raise ValueError(
+                "--baud cannot be set in expert mode: the bps field is stale "
+                "there; the rate comes from --brp/--tseg1/--tseg2")
+        if args.busoff is not None:
+            raise ValueError(
+                "--busoff cannot be set in expert mode: bytes 4-5 hold BRP")
+        if cfg.baud_mode != BaudMode.EXPERT and args.brp is None:
+            raise ValueError(
+                "switching to expert mode requires --brp (the preset bus-off "
+                "value must not be inherited as the prescaler)")
+        for name in ("brp", "tseg1", "tseg2", "sjw"):
+            v = getattr(args, name)
+            if v is not None:
+                setattr(cfg, name, v)
+        cfg.baud_mode = BaudMode.EXPERT
+    else:
+        if expert_flags:
+            raise ValueError(
+                "--brp/--tseg1/--tseg2/--sjw require expert mode (--mode expert)")
+        if cfg.baud_mode == BaudMode.EXPERT and args.baud is None:
+            raise ValueError(
+                "switching expert->preset requires --baud (the stored bps "
+                "field is stale in expert mode)")
+        if args.baud is not None:
+            cfg.baud = args.baud
+        if args.busoff is not None:
+            cfg.busoff_ms = args.busoff
+        cfg.baud_mode = BaudMode.PRESET
     if args.forward is not None:
         cfg.forward_to = _parse_ports(args.forward)
     if args.enable is not None:
@@ -53,8 +105,6 @@ def cmd_set_port(br, args):
         cfg.termination = args.term
     if args.remote_filter is not None:
         cfg.remote_filter = args.remote_filter
-    if args.busoff is not None:
-        cfg.busoff_ms = args.busoff
     br.write_port(cfg)
     print(f"CAN{cfg.port} updated and read-back verified.")
 
@@ -83,8 +133,10 @@ def cmd_remaps(br, args):
 
 
 def cmd_set_remap(br, args):
-    rule = RemapRule(valid=True, src_id_type=IdType[args.id_type],
-                     des_id_type=IdType[args.id_type],
+    src_type = args.src_id_type or args.id_type
+    des_type = args.des_id_type or args.id_type
+    rule = RemapRule(valid=True, src_id_type=IdType[src_type],
+                     des_id_type=IdType[des_type],
                      src_frame=FrameType[args.frame],
                      des_frame=DesFrame[args.des_frame],
                      src_id=int(args.src, 0), des_id=int(args.des, 0),
@@ -120,25 +172,31 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("ports", help="show all port configs").set_defaults(fn=cmd_ports)
 
     sp = sub.add_parser("set-port", help="modify a port config")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.add_argument("--baud", type=int)
     sp.add_argument("--forward", help="comma-separated destination ports, e.g. 1,2")
-    sp.add_argument("--enable", type=lambda x: x.lower() in ("1", "true", "yes"))
-    sp.add_argument("--term", type=lambda x: x.lower() in ("1", "true", "yes"))
+    sp.add_argument("--enable", type=_parse_bool)
+    sp.add_argument("--term", type=_parse_bool)
     sp.add_argument("--remote-filter", dest="remote_filter",
-                    type=lambda x: x.lower() in ("1", "true", "yes"))
-    sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms)")
+                    type=_parse_bool)
+    sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms), preset mode only")
+    sp.add_argument("--mode", choices=["preset", "expert"],
+                    help="baud mode; switching modes has explicit requirements")
+    sp.add_argument("--brp", type=int, help="expert prescaler (1..1024)")
+    sp.add_argument("--tseg1", type=int, help="expert TSEG1 (2..15)")
+    sp.add_argument("--tseg2", type=int, help="expert TSEG2 (1..8)")
+    sp.add_argument("--sjw", type=int, help="expert SJW (1..4)")
     sp.set_defaults(fn=cmd_set_port)
 
     for name, fn, helptext in (("filters", cmd_filters, "show filter rules"),
                                ("remaps", cmd_remaps, "show remap rules")):
         sp = sub.add_parser(name, help=helptext)
-        sp.add_argument("channel", type=int)
+        sp.add_argument("channel", type=_parse_channel)
         sp.add_argument("--count", type=int, default=100)
         sp.set_defaults(fn=fn)
 
     sp = sub.add_parser("set-filter", help="write a filter rule")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.add_argument("index", type=int)
     sp.add_argument("--id", required=True, help="CAN ID, e.g. 0x18FF50E5")
     sp.add_argument("--id-type", default="EXTENDED", choices=[e.name for e in IdType])
@@ -147,24 +205,30 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(fn=cmd_set_filter)
 
     sp = sub.add_parser("set-remap", help="write a remap rule")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.add_argument("index", type=int)
     sp.add_argument("--src", required=True)
     sp.add_argument("--des", required=True)
     sp.add_argument("--count", type=int, default=1)
     sp.add_argument("--src-port", type=int, default=0)
-    sp.add_argument("--id-type", default="EXTENDED", choices=[e.name for e in IdType])
+    sp.add_argument("--id-type", default="EXTENDED", choices=[e.name for e in IdType],
+                    help="shorthand setting BOTH ID types; overridden by "
+                         "--src-id-type / --des-id-type")
+    sp.add_argument("--src-id-type", choices=[e.name for e in IdType],
+                    help="source ID type (overrides --id-type)")
+    sp.add_argument("--des-id-type", choices=[e.name for e in IdType],
+                    help="destination ID type (overrides --id-type)")
     sp.add_argument("--frame", default="DATA", choices=[e.name for e in FrameType])
     sp.add_argument("--des-frame", default="REMAINS_UNCHANGED",
                     choices=[e.name for e in DesFrame])
     sp.set_defaults(fn=cmd_set_remap)
 
     sp = sub.add_parser("diag", help="show port diagnostics")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.set_defaults(fn=cmd_diag)
 
     sp = sub.add_parser("clear-diag", help="clear port diagnostic counters")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.set_defaults(fn=cmd_clear_diag)
     return p
 
@@ -175,6 +239,9 @@ def main(argv=None) -> int:
         with _open(args) as br:
             args.fn(br, args)
     except (DeviceError, TransportError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except (ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except OSError as exc:

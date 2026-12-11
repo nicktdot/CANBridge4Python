@@ -1,0 +1,157 @@
+"""CLI tests — build_parser/main driven against a fake transport (no hardware)."""
+import pytest
+
+from canbridge4 import CANBridge4
+from canbridge4 import cli
+from canbridge4.transport import SerialTransport
+from simulator import SimCANBridge4
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    sim = SimCANBridge4()
+    br = CANBridge4(SerialTransport(sim, timeout=0.5))
+    br.connect()
+    monkeypatch.setattr(cli, "_open", lambda args: br)
+    return sim, br
+
+
+def run(argv):
+    return cli.main(["--port", "/dev/null"] + argv)
+
+
+def test_info_ok(rig, capsys):
+    assert run(["info"]) == 0
+    assert "0xCB04" in capsys.readouterr().out
+
+
+def test_bad_baud_clean_error(rig, capsys):
+    assert run(["set-port", "0", "--baud", "999999999"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "Traceback" not in err
+
+
+def test_unknown_bool_value_rejected(rig, capsys):
+    with pytest.raises(SystemExit) as e:
+        run(["set-port", "0", "--term", "maybe"])
+    assert e.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_bool_spellings(rig):
+    assert run(["set-port", "0", "--term", "off"]) == 0
+    assert rig[1].read_port(0).termination is False
+    assert run(["set-port", "0", "--term", "YES"]) == 0
+    assert rig[1].read_port(0).termination is True
+
+
+def test_channel_out_of_range_rejected(rig, capsys):
+    with pytest.raises(SystemExit) as e:
+        run(["diag", "9"])
+    assert e.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_filters_empty_table_ok(rig, capsys):
+    assert run(["filters", "0"]) == 0
+    assert capsys.readouterr().out.strip() == ""
+
+
+def test_set_filter_id_width_clean_error(rig, capsys):
+    assert run(["set-filter", "0", "0", "--id", "0x18FF50E5",
+                "--id-type", "STANDARD"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "Traceback" not in err
+    assert rig[0].writes == []
+
+
+def test_set_port_writes_and_verifies(rig, capsys):
+    assert run(["set-port", "0", "--baud", "250000"]) == 0
+    assert "read-back verified" in capsys.readouterr().out
+    assert rig[1].read_port(0).baud == 250000
+
+
+def test_set_remap_asymmetric_id_types(rig):
+    # issue #7: std -> ext conversion must be expressible. NOTE: 0x1871 from
+    # the issue text does NOT fit 11 bits — the #11 width guard rightly
+    # refuses it as STANDARD; use a genuine standard ID in the example.
+    assert run(["set-remap", "0", "0", "--src", "0x123",
+                "--des", "0x0F010123", "--src-port", "1",
+                "--src-id-type", "STANDARD", "--des-id-type", "EXTENDED"]) == 0
+    back = rig[1].read_remap(0, 0)
+    assert back.src_id_type.name == "STANDARD"
+    assert back.des_id_type.name == "EXTENDED"
+    assert back.src_id == 0x123 and back.des_id == 0x0F010123
+
+
+def test_set_remap_id_type_shorthand_sets_both(rig):
+    assert run(["set-remap", "0", "1", "--src", "0x123",
+                "--des", "0x124", "--id-type", "STANDARD"]) == 0
+    back = rig[1].read_remap(0, 1)
+    assert back.src_id_type.name == back.des_id_type.name == "STANDARD"
+
+
+def test_set_remap_per_side_overrides_shorthand(rig):
+    assert run(["set-remap", "0", "2", "--src", "0x123",
+                "--des", "0x0F010123", "--id-type", "STANDARD",
+                "--des-id-type", "EXTENDED"]) == 0
+    back = rig[1].read_remap(0, 2)
+    assert back.src_id_type.name == "STANDARD"
+    assert back.des_id_type.name == "EXTENDED"
+
+
+def test_set_remap_issue_example_id_refused_as_standard(rig, capsys):
+    # 0x1871 > 0x7FF: the issue's example ID cannot be STANDARD
+    assert run(["set-remap", "0", "3", "--src", "0x1871",
+                "--des", "0x0F011871", "--src-id-type", "STANDARD"]) == 1
+    assert "does not fit STANDARD" in capsys.readouterr().err
+
+
+def test_set_port_expert_roundtrip(rig):
+    assert run(["set-port", "0", "--mode", "expert", "--brp", "9",
+                "--tseg1", "5", "--tseg2", "2", "--sjw", "1"]) == 0
+    cfg = rig[1].read_port(0)
+    assert cfg.baud_mode.name == "EXPERT"
+    assert (cfg.brp, cfg.tseg1, cfg.tseg2, cfg.sjw) == (9, 5, 2, 1)
+
+
+def test_switch_to_expert_requires_brp(rig, capsys):
+    assert run(["set-port", "0", "--mode", "expert"]) == 1
+    assert "requires --brp" in capsys.readouterr().err
+    assert rig[0].writes == []
+
+
+def test_baud_refused_in_expert_mode(rig, capsys):
+    run(["set-port", "0", "--mode", "expert", "--brp", "9"])
+    assert run(["set-port", "0", "--baud", "500000"]) == 1
+    assert "stale" in capsys.readouterr().err
+
+
+def test_busoff_refused_in_expert_mode(rig, capsys):
+    run(["set-port", "0", "--mode", "expert", "--brp", "9"])
+    assert run(["set-port", "0", "--busoff", "100"]) == 1
+    assert "BRP" in capsys.readouterr().err
+
+
+def test_expert_to_preset_requires_baud(rig, capsys):
+    run(["set-port", "0", "--mode", "expert", "--brp", "9"])
+    assert run(["set-port", "0", "--mode", "preset"]) == 1
+    assert "requires --baud" in capsys.readouterr().err
+    assert run(["set-port", "0", "--mode", "preset", "--baud", "500000"]) == 0
+    assert rig[1].read_port(0).baud_mode.name == "PRESET"
+
+
+def test_expert_flags_require_expert_mode(rig, capsys):
+    assert run(["set-port", "0", "--brp", "9"]) == 1
+    assert "require expert mode" in capsys.readouterr().err
+
+
+def test_tseg1_encodable_range():
+    from canbridge4 import PortConfig
+    from canbridge4.constants import BaudMode
+    cfg = PortConfig(port=0, baud_mode=BaudMode.EXPERT, brp=9, tseg1=15)
+    cfg.validate()                       # 15 encodable
+    cfg.pack()
+    cfg.tseg1 = 16
+    with pytest.raises(ValueError):
+        cfg.validate()                   # GUI offers 16; wire cannot hold it
