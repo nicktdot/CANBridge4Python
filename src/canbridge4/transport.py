@@ -42,12 +42,14 @@ class SerialTransport:
     def _read_frame(self) -> str:
         deadline = time.monotonic() + self._timeout
         while time.monotonic() < deadline:
-            frames, self._buf = split_frames(self._buf)
+            frames, rem = split_frames(self._buf)
             if frames:
-                # return the first frame; keep any extra frames buffered
+                # keep extra complete frames AND the incomplete remainder,
+                # in stream order, for the next transaction
                 extra = ";".join(frames[1:])
-                self._buf = (extra + ";").encode() if extra else self._buf
+                self._buf = ((extra + ";") if extra else "").encode() + rem
                 return frames[0]
+            self._buf = rem
             chunk = self._serial.read(256)
             if chunk:
                 self._buf += chunk
@@ -56,7 +58,12 @@ class SerialTransport:
         raise TransportError("timeout waiting for response frame")
 
     def transact(self, cmd: bytes) -> Response:
-        self._buf = b""
+        # Drain stale kernel bytes before writing; keep the transport-level
+        # buffer (it holds the ordered remainder of the previous response).
+        # Echo validation rejects any frame that is not this request's answer.
+        drain = getattr(self._serial, "reset_input_buffer", None)
+        if drain:
+            drain()
         self._serial.write(cmd)
         flush = getattr(self._serial, "flush", None)
         if flush:
