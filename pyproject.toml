@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "canbridge4"
+version = "0.1.0"
+description = "Python library and CLI for the Kemei CAN Bridge 4 isolated CAN bridge/hub"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "nicktdot", email = "10713459+nicktdot@users.noreply.github.com" }]
+keywords = ["can", "can-bus", "bridge", "canbridge4", "kmrxxt", "serial", "automotive"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Hardware",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = ["pyserial>=3.4"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+canbridge4 = "canbridge4.cli:main"
+
+[project.urls]
+Homepage = "https://kmrxxt.com/productView.asp?ID=269"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

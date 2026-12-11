@@ -1,0 +1,92 @@
+"""End-to-end device API tests against the offline simulator."""
+import pytest
+
+from canbridge4 import (CANBridge4, DesFrame, DeviceError, FilterRule,
+                        FrameType, IdType, PortConfig, RemapRule)
+from canbridge4.transport import SerialTransport
+from simulator import SimCANBridge4
+
+
+def make_bridge():
+    sim = SimCANBridge4()
+    br = CANBridge4(SerialTransport(sim, timeout=0.5))
+    br.connect()
+    return br, sim
+
+
+def test_connect_identity():
+    br, _ = make_bridge()
+    assert br.device_id == 0xCB04
+
+
+def test_connect_rejects_wrong_id():
+    sim = SimCANBridge4()
+    sim.regs[(0x1, 1)] = bytes.fromhex("00000000")  # id word 0x0000, not CB04
+    br = CANBridge4(SerialTransport(sim, timeout=0.5))
+    with pytest.raises(DeviceError):
+        br.connect()
+
+
+def test_port_roundtrip():
+    br, _ = make_bridge()
+    cfg = br.read_port(0)
+    assert cfg.baud == 500000
+    cfg.baud = 250000
+    cfg.forward_to = {1, 2}
+    cfg.remote_filter = True
+    br.write_port(cfg)
+    back = br.read_port(0)
+    assert back.baud == 250000
+    assert back.forward_to == {1, 2}
+    assert back.remote_filter is True
+
+
+def test_port_routing_encoding():
+    cfg = PortConfig(port=0, enabled=True, forward_to={1, 2})
+    assert cfg.pack()[14] == 0x70
+    assert PortConfig(port=3, enabled=False).pack()[14] == 0x00
+    assert PortConfig(port=3, enabled=True).pack()[14] == 0x80
+
+
+def test_filter_roundtrip():
+    br, _ = make_bridge()
+    rule = FilterRule(id_type=IdType.EXTENDED, frame_type=FrameType.DATA,
+                      id=0xA101, pass_count=1)
+    br.write_filter(0, 0, rule)
+    back = br.read_filter(0, 0)
+    assert back.id == 0xA101 and back.valid and back.pass_count == 1
+
+
+def test_remap_roundtrip():
+    br, _ = make_bridge()
+    rule = RemapRule(src_id=0xA101, des_id=0xB202, count=1, src_port=1,
+                     des_frame=DesFrame.REMAINS_UNCHANGED)
+    br.write_remap(0, 0, rule)
+    back = br.read_remap(0, 0)
+    assert back.src_id == 0xA101 and back.des_id == 0xB202
+    assert back.count == 1 and back.src_port == 1
+    assert back.des_frame == DesFrame.REMAINS_UNCHANGED
+
+
+def test_remap_count_is_u32():
+    # the operator's end-ID typo proved the count is a full u32 (618256)
+    rule = RemapRule(src_id=0xA101, des_id=0xB202, count=618256, src_port=1)
+    blob = rule.pack()
+    assert blob[13:17].hex() == "01f69000"
+    assert RemapRule.unpack(blob).count == 618256
+
+
+def test_diagnostics_read_and_clear():
+    br, sim = make_bridge()
+    d = br.read_diagnostics(3)
+    assert d.port == 3
+    br.clear_diagnostics(3)
+    assert sim.regs[(0x3, 4)] == bytes(28)
+
+
+def test_write_port_rejects_bad_baud():
+    br, _ = make_bridge()
+    cfg = br.read_port(0)
+    cfg.baud = 999999999
+    with pytest.raises(ValueError):
+        br.write_port(cfg)

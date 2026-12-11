@@ -1,0 +1,84 @@
+"""Register map, enums and fixed tables for the CAN Bridge 4 (CB04).
+
+All wire facts here were live-verified against the device and the vendor
+KM Tools client. See ``docs/protocol.md`` for the full reference.
+"""
+from __future__ import annotations
+
+from enum import IntEnum
+
+# --- device identity -------------------------------------------------------
+DEVICE_ID_WORD = 0xCB04          # CAN Bridge 4 (CB02/CB03 are the 2/3-port variants)
+CONFIG_BAUD = 115200             # USB-CDC config port, 8N1
+HANDSHAKE_READ = (0x1, 1)        # >R,1,1;  -> <R,1000,1000,<id word>;
+
+# --- config register space (hex addresses used by >R / >W) -----------------
+REG_ID = 0x1                     # device id / handshake
+REG_PORT = 0x2                   # sub 1..4 = CAN0..CAN3 port record (20 B)
+REG_MIRROR = 0x3                 # sub 1..4 = CAN0..CAN3 diagnostic mirror (28 B)
+REG_FILTER = {0: 0x4, 1: 0x6, 2: 0x8, 3: 0xA}   # per-port filter table, sub N = rule N (11 B)
+REG_REMAP = {0: 0x5, 1: 0x7, 2: 0x9, 3: 0xB}    # per-port remap table, sub N = rule N (18 B)
+REG_STATUS = 0x81                # CAN-core status page (4 B)
+REG_EXPORT = 0xB                 # export/import aggregate
+
+PORT_COUNT = 4
+MAX_RULES = 100                  # filter and remap rules per port
+
+# --- record sizes ----------------------------------------------------------
+PORT_RECORD_LEN = 20
+FILTER_RULE_LEN = 11
+REMAP_RULE_LEN = 18
+MIRROR_LEN = 28
+
+# --- baud presets (bps). The wire stores the bps value itself, u32 LE,
+#     per-byte nibble-swapped (same encoding as IDs/counts). ---------------
+BAUD_PRESETS = (5000, 10000, 20000, 50000, 100000, 125000, 250000,
+                500000, 800000, 1000000)
+BAUD_MIN = 5000
+BAUD_MAX = 1000000
+CAN_CLOCK_HZ = 72_000_000        # expert bit-time clock
+
+
+class IdType(IntEnum):
+    STANDARD = 0
+    EXTENDED = 1
+
+
+class FrameType(IntEnum):
+    DATA = 1
+    REMOTE = 2
+    BOTH = 3
+
+
+class DesFrame(IntEnum):
+    """Destination frame-type handling for a remap rule."""
+    REMAINS_UNCHANGED = 2        # wire 0x20 — keep the source frame type
+    REMOTE = 1                   # wire 0x10 — convert to remote frame
+
+
+class BaudMode(IntEnum):
+    PRESET = 0                   # b0 = 0; preset/manual rate in the baud field
+    EXPERT = 1                   # b0 = 1; BRP/TSEG1/TSEG2/SJW packing
+
+
+# --- port record byte offsets ---------------------------------------------
+PORT_MODE = 0                    # b0  BaudMode x0x10
+PORT_TSEG1 = 1                   # b1  expert TSEG1 x0x10
+PORT_TSEG2 = 2                   # b2  expert TSEG2 x0x10
+PORT_SJW = 3                     # b3  expert SJW x0x10
+PORT_BUSOFF_BRG = 4              # b4..5 u16: Bus-Off recovery ms (preset) | BRP (expert), x0x10
+PORT_BAUD = 6                    # b6..9 u32 LE ns: baud in bps
+PORT_ROUTING = 14                # b14 routing/enable bitmask x0x10
+PORT_REMOTE_FILTER = 15          # b15 drop remote frames x0x10
+PORT_TERMINATION = 16            # b16 120 ohm termination x0x10
+
+# routing byte14 (before the x0x10 shift): bit(4+P) = port P enable (self bit),
+# bit(4+Q) for Q != P = forward to port Q.
+ROUTING_SELF = {p: 1 << (4 + p) for p in range(PORT_COUNT)}
+ROUTING_DEST = {p: 1 << (4 + p) for p in range(PORT_COUNT)}
+
+# --- expert bit-time limits ------------------------------------------------
+BRP_RANGE = (1, 1024)
+TSEG1_RANGE = (2, 16)
+TSEG2_RANGE = (1, 8)
+SJW_RANGE = (1, 4)

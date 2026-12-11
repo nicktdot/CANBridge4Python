@@ -1,0 +1,181 @@
+"""Typed config/rule models and their wire (blob) pack/unpack."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .codec import (decode_scalar, decode_u16_scalar, decode_u32,
+                    encode_scalar, encode_u16_scalar, encode_u32)
+from .constants import (BAUD_MAX, BAUD_MIN, FILTER_RULE_LEN, PORT_RECORD_LEN,
+                        REMAP_RULE_LEN, BaudMode, DesFrame, FrameType, IdType)
+
+
+@dataclass
+class PortConfig:
+    port: int                          # 0..3
+    baud: int = 500000                 # bps
+    baud_mode: BaudMode = BaudMode.PRESET
+    enabled: bool = True
+    forward_to: set[int] = field(default_factory=set)   # destination port indices
+    termination: bool = True
+    remote_filter: bool = False
+    busoff_ms: int = 0                 # preset mode: Bus-Off recovery limit (ms)
+    # expert bit-time (used when baud_mode == EXPERT)
+    brp: int = 9
+    tseg1: int = 13
+    tseg2: int = 2
+    sjw: int = 1
+
+    def routing_raw(self) -> int:
+        raw = (1 << self.port) if self.enabled else 0
+        for q in self.forward_to:
+            raw |= 1 << q
+        return raw
+
+    def pack(self) -> bytes:
+        b = bytearray(PORT_RECORD_LEN)
+        b[0] = encode_scalar(int(self.baud_mode))
+        b[1] = encode_scalar(self.tseg1)
+        b[2] = encode_scalar(self.tseg2)
+        b[3] = encode_scalar(self.sjw)
+        b[4:6] = encode_u16_scalar(self.brp if self.baud_mode == BaudMode.EXPERT
+                                   else self.busoff_ms)
+        b[6:10] = encode_u32(self.baud)
+        b[14] = encode_scalar(self.routing_raw())
+        b[15] = encode_scalar(int(self.remote_filter))
+        b[16] = encode_scalar(int(self.termination))
+        return bytes(b)
+
+    @classmethod
+    def unpack(cls, port: int, blob: bytes) -> "PortConfig":
+        if len(blob) < PORT_RECORD_LEN:
+            raise ValueError(f"port record too short: {len(blob)}")
+        mode = BaudMode(decode_scalar(blob[0]))
+        routing = decode_scalar(blob[14])
+        forward = {q for q in range(4) if q != port and routing & (1 << q)}
+        return cls(
+            port=port,
+            baud=decode_u32(blob[6:10]),
+            baud_mode=mode,
+            enabled=bool(routing & (1 << port)),
+            forward_to=forward,
+            termination=bool(decode_scalar(blob[16])),
+            remote_filter=bool(decode_scalar(blob[15])),
+            busoff_ms=decode_u16_scalar(blob[4:6]),
+            brp=decode_u16_scalar(blob[4:6]),
+            tseg1=decode_scalar(blob[1]),
+            tseg2=decode_scalar(blob[2]),
+            sjw=decode_scalar(blob[3]),
+        )
+
+    def validate(self) -> None:
+        if not BAUD_MIN <= self.baud <= BAUD_MAX:
+            raise ValueError(f"baud {self.baud} outside {BAUD_MIN}..{BAUD_MAX}")
+        if not 0 <= self.port <= 3:
+            raise ValueError("port must be 0..3")
+        if self.baud_mode == BaudMode.EXPERT:
+            from .constants import BRP_RANGE, SJW_RANGE, TSEG1_RANGE, TSEG2_RANGE
+            for name, val, (lo, hi) in (
+                ("brp", self.brp, BRP_RANGE), ("tseg1", self.tseg1, TSEG1_RANGE),
+                ("tseg2", self.tseg2, TSEG2_RANGE), ("sjw", self.sjw, SJW_RANGE)):
+                if not lo <= val <= hi:
+                    raise ValueError(f"{name}={val} outside {lo}..{hi}")
+
+
+@dataclass
+class FilterRule:
+    valid: bool = True
+    id_type: IdType = IdType.EXTENDED
+    frame_type: FrameType = FrameType.DATA
+    id: int = 0
+    pass_count: int = 1
+
+    def pack(self) -> bytes:
+        b = bytearray(FILTER_RULE_LEN)
+        b[0] = encode_scalar(int(self.valid))
+        b[1] = encode_scalar(int(self.id_type))
+        b[2] = encode_scalar(int(self.frame_type))
+        b[3:7] = encode_u32(self.id)
+        b[7] = encode_scalar(self.pass_count)
+        return bytes(b)
+
+    @classmethod
+    def unpack(cls, blob: bytes) -> "FilterRule":
+        if len(blob) < FILTER_RULE_LEN:
+            raise ValueError(f"filter rule too short: {len(blob)}")
+        return cls(
+            valid=bool(decode_scalar(blob[0])),
+            id_type=IdType(decode_scalar(blob[1])),
+            frame_type=FrameType(decode_scalar(blob[2])),
+            id=decode_u32(blob[3:7]),
+            pass_count=decode_scalar(blob[7]),
+        )
+
+
+@dataclass
+class RemapRule:
+    valid: bool = True
+    src_id_type: IdType = IdType.EXTENDED
+    src_frame: FrameType = FrameType.DATA
+    des_id_type: IdType = IdType.EXTENDED
+    des_frame: DesFrame = DesFrame.REMAINS_UNCHANGED
+    src_id: int = 0
+    des_id: int = 0
+    count: int = 1
+    src_port: int = 0                  # 0-based source port; wire = (src_port+1)
+
+    def pack(self) -> bytes:
+        b = bytearray(REMAP_RULE_LEN)
+        b[0] = encode_scalar(int(self.valid))
+        b[1] = encode_scalar(int(self.src_id_type))
+        b[2] = encode_scalar(int(self.src_frame))
+        b[3] = encode_scalar(int(self.des_id_type))
+        b[4] = encode_scalar(int(self.des_frame))
+        b[5:9] = encode_u32(self.src_id)
+        b[9:13] = encode_u32(self.des_id)
+        b[13:17] = encode_u32(self.count)
+        b[17] = encode_scalar(self.src_port + 1)
+        return bytes(b)
+
+    @classmethod
+    def unpack(cls, blob: bytes) -> "RemapRule":
+        if len(blob) < REMAP_RULE_LEN:
+            raise ValueError(f"remap rule too short: {len(blob)}")
+        return cls(
+            valid=bool(decode_scalar(blob[0])),
+            src_id_type=IdType(decode_scalar(blob[1])),
+            src_frame=FrameType(decode_scalar(blob[2])),
+            des_id_type=IdType(decode_scalar(blob[3])),
+            des_frame=DesFrame(decode_scalar(blob[4])),
+            src_id=decode_u32(blob[5:9]),
+            des_id=decode_u32(blob[9:13]),
+            count=decode_u32(blob[13:17]),
+            src_port=decode_scalar(blob[17]) - 1,
+        )
+
+
+@dataclass
+class Diagnostics:
+    """Per-port diagnostic mirror (reg3). Partially decoded — see protocol.md."""
+    port: int
+    raw: bytes
+    baud: int = 0
+    error_b8: int = 0
+    error_b9: int = 0
+    error_b10: int = 0
+    status_b0: int = 0
+    status_b2: int = 0
+    status_b3: int = 0
+    packets_a: int = 0               # b20..21 u16 LE
+    packets_b: int = 0               # b24..25 u16 LE
+
+    @classmethod
+    def unpack(cls, port: int, blob: bytes) -> "Diagnostics":
+        b = blob.ljust(28, b"\x00")
+        return cls(
+            port=port, raw=bytes(blob),
+            baud=decode_u32(b[4:8]),
+            error_b8=b[8], error_b9=b[9], error_b10=b[10],
+            status_b0=b[0], status_b2=b[2], status_b3=b[3],
+            packets_a=int.from_bytes(b[20:22], "little"),
+            packets_b=int.from_bytes(b[24:26], "little"),
+        )
