@@ -106,8 +106,10 @@ def cmd_remaps(br, args):
 
 
 def cmd_set_remap(br, args):
-    rule = RemapRule(valid=True, src_id_type=IdType[args.id_type],
-                     des_id_type=IdType[args.id_type],
+    src_type = args.src_id_type or args.id_type
+    des_type = args.des_id_type or args.id_type
+    rule = RemapRule(valid=True, src_id_type=IdType[src_type],
+                     des_id_type=IdType[des_type],
                      src_frame=FrameType[args.frame],
                      des_frame=DesFrame[args.des_frame],
                      src_id=int(args.src, 0), des_id=int(args.des, 0),
@@ -176,7 +178,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--des", required=True)
     sp.add_argument("--count", type=int, default=1)
     sp.add_argument("--src-port", type=int, default=0)
-    sp.add_argument("--id-type", default="EXTENDED", choices=[e.name for e in IdType])
+    sp.add_argument("--id-type", default="EXTENDED", choices=[e.name for e in IdType],
+                    help="shorthand setting BOTH ID types; overridden by "
+                         "--src-id-type / --des-id-type")
+    sp.add_argument("--src-id-type", choices=[e.name for e in IdType],
+                    help="source ID type (overrides --id-type)")
+    sp.add_argument("--des-id-type", choices=[e.name for e in IdType],
+                    help="destination ID type (overrides --id-type)")
     sp.add_argument("--frame", default="DATA", choices=[e.name for e in FrameType])
     sp.add_argument("--des-frame", default="REMAINS_UNCHANGED",
                     choices=[e.name for e in DesFrame])

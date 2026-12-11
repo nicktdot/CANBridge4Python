@@ -74,3 +74,39 @@ def test_set_port_writes_and_verifies(rig, capsys):
     assert run(["set-port", "0", "--baud", "250000"]) == 0
     assert "read-back verified" in capsys.readouterr().out
     assert rig[1].read_port(0).baud == 250000
+
+
+def test_set_remap_asymmetric_id_types(rig):
+    # issue #7: std -> ext conversion must be expressible. NOTE: 0x1871 from
+    # the issue text does NOT fit 11 bits — the #11 width guard rightly
+    # refuses it as STANDARD; use a genuine standard ID in the example.
+    assert run(["set-remap", "0", "0", "--src", "0x123",
+                "--des", "0x0F010123", "--src-port", "1",
+                "--src-id-type", "STANDARD", "--des-id-type", "EXTENDED"]) == 0
+    back = rig[1].read_remap(0, 0)
+    assert back.src_id_type.name == "STANDARD"
+    assert back.des_id_type.name == "EXTENDED"
+    assert back.src_id == 0x123 and back.des_id == 0x0F010123
+
+
+def test_set_remap_id_type_shorthand_sets_both(rig):
+    assert run(["set-remap", "0", "1", "--src", "0x123",
+                "--des", "0x124", "--id-type", "STANDARD"]) == 0
+    back = rig[1].read_remap(0, 1)
+    assert back.src_id_type.name == back.des_id_type.name == "STANDARD"
+
+
+def test_set_remap_per_side_overrides_shorthand(rig):
+    assert run(["set-remap", "0", "2", "--src", "0x123",
+                "--des", "0x0F010123", "--id-type", "STANDARD",
+                "--des-id-type", "EXTENDED"]) == 0
+    back = rig[1].read_remap(0, 2)
+    assert back.src_id_type.name == "STANDARD"
+    assert back.des_id_type.name == "EXTENDED"
+
+
+def test_set_remap_issue_example_id_refused_as_standard(rig, capsys):
+    # 0x1871 > 0x7FF: the issue's example ID cannot be STANDARD
+    assert run(["set-remap", "0", "3", "--src", "0x1871",
+                "--des", "0x0F011871", "--src-id-type", "STANDARD"]) == 1
+    assert "does not fit STANDARD" in capsys.readouterr().err
