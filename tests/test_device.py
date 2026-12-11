@@ -76,6 +76,37 @@ def test_remap_count_is_u32():
     assert RemapRule.unpack(blob).count == 618256
 
 
+def test_read_filters_empty_slots():
+    # issue #2: fresh simulator slots are all-zero; unpack must not cast enums
+    br, _ = make_bridge()
+    rules = br.read_filters(0)
+    assert len(rules) == 100 and all(not r.valid for r in rules)
+
+
+def test_read_remaps_empty_slots():
+    br, _ = make_bridge()
+    rules = br.read_remaps(0)
+    assert len(rules) == 100 and all(not r.valid for r in rules)
+
+
+def test_cleared_slot_rereads_as_empty():
+    br, _ = make_bridge()
+    br.write_filter(0, 0, FilterRule(id=0xA101))
+    br.clear_filter(0, 0)
+    assert br.read_filter(0, 0).valid is False
+    br.write_remap(0, 0, RemapRule(src_id=0xA101, des_id=0xB202, src_port=1))
+    br.clear_remap(0, 0)
+    assert br.read_remap(0, 0).valid is False
+
+
+def test_never_written_ff_slot_reads_as_empty():
+    br, sim = make_bridge()
+    sim.regs[(0x4, 1)] = bytes([0xFF]) * 11
+    sim.regs[(0x5, 1)] = bytes([0xFF]) * 18
+    assert br.read_filter(0, 0).valid is False
+    assert br.read_remap(0, 0).valid is False
+
+
 def test_diagnostics_read_and_clear():
     br, sim = make_bridge()
     d = br.read_diagnostics(3)

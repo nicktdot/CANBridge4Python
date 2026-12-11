@@ -102,6 +102,10 @@ class FilterRule:
     def unpack(cls, blob: bytes) -> "FilterRule":
         if len(blob) < FILTER_RULE_LEN:
             raise ValueError(f"filter rule too short: {len(blob)}")
+        # empty slot: valid nibble 0 (covers all-zero/cleared records) or
+        # never-written 0xFF fill — other fields are meaningless, do not cast
+        if decode_scalar(blob[0]) == 0 or all(b == 0xFF for b in blob):
+            return cls(valid=False)
         return cls(
             valid=bool(decode_scalar(blob[0])),
             id_type=IdType(decode_scalar(blob[1])),
@@ -140,6 +144,10 @@ class RemapRule:
     def unpack(cls, blob: bytes) -> "RemapRule":
         if len(blob) < REMAP_RULE_LEN:
             raise ValueError(f"remap rule too short: {len(blob)}")
+        # empty slot: valid nibble 0 (covers all-zero/cleared records) or
+        # never-written 0xFF fill — other fields are meaningless, do not cast
+        if decode_scalar(blob[0]) == 0 or all(b == 0xFF for b in blob):
+            return cls(valid=False)
         return cls(
             valid=bool(decode_scalar(blob[0])),
             src_id_type=IdType(decode_scalar(blob[1])),
