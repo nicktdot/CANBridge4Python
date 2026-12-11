@@ -24,6 +24,29 @@ def _parse_ports(s: str) -> set[int]:
     return {int(x) for x in s.split(",") if x.strip() != ""}
 
 
+def _parse_bool(s: str) -> bool:
+    v = s.strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    raise argparse.ArgumentTypeError(
+        f"expected true/false/yes/no/1/0, got {s!r}")
+
+
+def _parse_channel(s: str) -> int:
+    # plain decimal, like the original type=int — int(s, 0) would reject
+    # zero-padded values such as "01" (Bugbot round 2)
+    try:
+        v = int(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"channel must be an integer 0..3, got {s!r}") from None
+    if not 0 <= v <= 3:
+        raise argparse.ArgumentTypeError(f"channel must be 0..3, got {s!r}")
+    return v
+
+
 def _open(args) -> CANBridge4:
     return CANBridge4.open(args.port, timeout=args.timeout)
 
@@ -120,25 +143,25 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("ports", help="show all port configs").set_defaults(fn=cmd_ports)
 
     sp = sub.add_parser("set-port", help="modify a port config")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.add_argument("--baud", type=int)
     sp.add_argument("--forward", help="comma-separated destination ports, e.g. 1,2")
-    sp.add_argument("--enable", type=lambda x: x.lower() in ("1", "true", "yes"))
-    sp.add_argument("--term", type=lambda x: x.lower() in ("1", "true", "yes"))
+    sp.add_argument("--enable", type=_parse_bool)
+    sp.add_argument("--term", type=_parse_bool)
     sp.add_argument("--remote-filter", dest="remote_filter",
-                    type=lambda x: x.lower() in ("1", "true", "yes"))
+                    type=_parse_bool)
     sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms)")
     sp.set_defaults(fn=cmd_set_port)
 
     for name, fn, helptext in (("filters", cmd_filters, "show filter rules"),
                                ("remaps", cmd_remaps, "show remap rules")):
         sp = sub.add_parser(name, help=helptext)
-        sp.add_argument("channel", type=int)
+        sp.add_argument("channel", type=_parse_channel)
         sp.add_argument("--count", type=int, default=100)
         sp.set_defaults(fn=fn)
 
     sp = sub.add_parser("set-filter", help="write a filter rule")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.add_argument("index", type=int)
     sp.add_argument("--id", required=True, help="CAN ID, e.g. 0x18FF50E5")
     sp.add_argument("--id-type", default="EXTENDED", choices=[e.name for e in IdType])
@@ -147,7 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(fn=cmd_set_filter)
 
     sp = sub.add_parser("set-remap", help="write a remap rule")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.add_argument("index", type=int)
     sp.add_argument("--src", required=True)
     sp.add_argument("--des", required=True)
@@ -160,11 +183,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(fn=cmd_set_remap)
 
     sp = sub.add_parser("diag", help="show port diagnostics")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.set_defaults(fn=cmd_diag)
 
     sp = sub.add_parser("clear-diag", help="clear port diagnostic counters")
-    sp.add_argument("channel", type=int)
+    sp.add_argument("channel", type=_parse_channel)
     sp.set_defaults(fn=cmd_clear_diag)
     return p
 
@@ -175,6 +198,9 @@ def main(argv=None) -> int:
         with _open(args) as br:
             args.fn(br, args)
     except (DeviceError, TransportError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except (ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except OSError as exc:
