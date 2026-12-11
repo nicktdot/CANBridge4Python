@@ -12,7 +12,7 @@ import argparse
 import sys
 
 from . import __version__
-from .constants import DesFrame, FrameType, IdType
+from .constants import BaudMode, DesFrame, FrameType, IdType
 from .device import CANBridge4, DeviceError
 from .models import FilterRule, RemapRule
 from .transport import TransportError
@@ -63,8 +63,44 @@ def cmd_ports(br, args):
 
 def cmd_set_port(br, args):
     cfg = br.read_port(args.channel)
-    if args.baud is not None:
-        cfg.baud = args.baud
+    target_expert = (args.mode == "expert") if args.mode else (
+        cfg.baud_mode == BaudMode.EXPERT)
+    expert_flags = any(v is not None for v in
+                       (args.brp, args.tseg1, args.tseg2, args.sjw))
+    if target_expert:
+        if args.baud is not None:
+            raise ValueError(
+                "--baud cannot be set in expert mode: the bps field is stale "
+                "there; the rate comes from --brp/--tseg1/--tseg2")
+        if args.busoff is not None:
+            raise ValueError(
+                "--busoff cannot be set in expert mode: bytes 4-5 hold BRP")
+        if cfg.baud_mode != BaudMode.EXPERT and args.brp is None:
+            raise ValueError(
+                "switching to expert mode requires --brp (the preset bus-off "
+                "value must not be inherited as the prescaler)")
+        for name in ("brp", "tseg1", "tseg2", "sjw"):
+            v = getattr(args, name)
+            if v is not None:
+                setattr(cfg, name, v)
+        cfg.baud_mode = BaudMode.EXPERT
+    else:
+        if expert_flags:
+            raise ValueError(
+                "--brp/--tseg1/--tseg2/--sjw require expert mode (--mode expert)")
+        if cfg.baud_mode == BaudMode.EXPERT and args.baud is None:
+            raise ValueError(
+                "switching expert->preset requires --baud (the stored bps "
+                "field is stale in expert mode)")
+        if cfg.baud_mode == BaudMode.EXPERT and args.busoff is None:
+            raise ValueError(
+                "switching expert->preset requires --busoff (bytes 4-5 held "
+                "BRP; the unpacked bus-off value is the old prescaler)")
+        if args.baud is not None:
+            cfg.baud = args.baud
+        if args.busoff is not None:
+            cfg.busoff_ms = args.busoff
+        cfg.baud_mode = BaudMode.PRESET
     if args.forward is not None:
         cfg.forward_to = _parse_ports(args.forward)
     if args.enable is not None:
@@ -73,8 +109,6 @@ def cmd_set_port(br, args):
         cfg.termination = args.term
     if args.remote_filter is not None:
         cfg.remote_filter = args.remote_filter
-    if args.busoff is not None:
-        cfg.busoff_ms = args.busoff
     br.write_port(cfg)
     print(f"CAN{cfg.port} updated and read-back verified.")
 
@@ -149,7 +183,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--term", type=_parse_bool)
     sp.add_argument("--remote-filter", dest="remote_filter",
                     type=_parse_bool)
-    sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms)")
+    sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms), preset mode only")
+    sp.add_argument("--mode", choices=["preset", "expert"],
+                    help="baud mode; switching modes has explicit requirements")
+    sp.add_argument("--brp", type=int, help="expert prescaler (1..1024)")
+    sp.add_argument("--tseg1", type=int, help="expert TSEG1 (2..15)")
+    sp.add_argument("--tseg2", type=int, help="expert TSEG2 (1..8)")
+    sp.add_argument("--sjw", type=int, help="expert SJW (1..4)")
     sp.set_defaults(fn=cmd_set_port)
 
     for name, fn, helptext in (("filters", cmd_filters, "show filter rules"),

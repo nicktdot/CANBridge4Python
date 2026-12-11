@@ -26,6 +26,10 @@ class PortConfig:
     forward_to: set[int] = field(default_factory=set)   # destination port indices
     termination: bool = True
     remote_filter: bool = False
+    # Wire bytes 4-5 are MODE-MULTIPLEXED: Bus-Off recovery ms in preset mode,
+    # BRP in expert mode. unpack fills BOTH fields from the same bytes; pack
+    # selects by baud_mode. Never switch baud_mode without setting the fields
+    # of the target mode, or the old mode's value is programmed as the new one.
     busoff_ms: int = 0                 # preset mode: Bus-Off recovery limit (ms)
     # expert bit-time (used when baud_mode == EXPERT)
     brp: int = 9
