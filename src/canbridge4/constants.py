@@ -66,7 +66,7 @@ PORT_MODE = 0                    # b0  BaudMode x0x10
 PORT_TSEG1 = 1                   # b1  expert TSEG1 x0x10
 PORT_TSEG2 = 2                   # b2  expert TSEG2 x0x10
 PORT_SJW = 3                     # b3  expert SJW x0x10
-PORT_BUSOFF_BRG = 4              # b4..5 u16: Bus-Off recovery ms (preset) | BRP (expert), x0x10
+PORT_BUSOFF_BRG = 4              # b4..5 u16 LE ns: Bus-Off ms (preset) | BRP (expert); >15 unverified (#3)
 PORT_BAUD = 6                    # b6..9 u32 LE ns: baud in bps
 # b14 routing/enable, TWO domains — do not mix them:
 #   pre-shift (PortConfig.routing_raw, encode_scalar input): bit P = port P

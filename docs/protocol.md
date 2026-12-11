@@ -12,12 +12,15 @@ Plain ASCII, `;`-terminated, no address prefix:
 ```
 >R,<reg>,<sub>;                  read request
 >W,<reg>,<sub>,<hexblob>;        write request
-<R,<reg>000,<sub*1000>,<blob>;   read response
-<W,<reg>000,<sub*1000>;          write ack (bare on live firmware)
+<R,<regecho>,<subecho>,<blob>;   read response
+<W,<regecho>,<subecho>;          write ack (bare on live firmware)
 ```
 
-- `reg` and `sub` are hex in requests. The response echoes the register
-  right-padded to 4 hex digits (`reg<<12`) and the sub-block as `sub*0x1000`.
+- `reg` and `sub` are hex in requests. The response echo is the **request
+  token uppercased and right-padded with `0` to four characters** — not an
+  arithmetic shift: `1`→`1000`, `01`→`0100`, `a1`→`A100`, `81`→`8100`
+  (live-captured). The echo is ambiguous (`1` and `10` both echo `1000`),
+  so validate by comparing against the expected token, never by decoding.
 - Replies are wrapped in `\n`; the read blob is **space-separated hex bytes**.
 - Live firmware acknowledges a write with a **bare** `<W,…;` (no blob echo) —
   verify writes by reading the register back.
@@ -56,7 +59,7 @@ version field.
 | b1 | expert TSEG1 ×0x10 |
 | b2 | expert TSEG2 ×0x10 |
 | b3 | expert SJW ×0x10 |
-| b4..5 | u16 ×0x10: Bus-Off recovery ms (preset) **or** BRP (expert) |
+| b4..5 | u16 LE nibble-swapped: Bus-Off recovery ms (preset) **or** BRP (expert). Agrees with ×0x10 for 0..15; **>15 unverified** pending a capture (issue #3) |
 | b6..9 | baud in bps, u32 LE ns |
 | b14 | routing/enable bitmask ×0x10 |
 | b15 | remote-frame filter ×0x10 |

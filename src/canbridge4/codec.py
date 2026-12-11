@@ -60,11 +60,18 @@ def decode_scalar(byte: int) -> int:
 
 
 def encode_u16_scalar(value: int) -> bytes:
-    """Encode a scalar that occupies a u16 LE field (e.g. Bus-Off ms / BRP)."""
+    """Encode a scalar in a u16 LE nibble-swapped field (Bus-Off ms / BRP).
+
+    CAVEAT (issue #3): this agrees with a plain x0x10 u16 for values 0..15
+    and diverges above. Every live capture so far used values <= 15, so the
+    >15 layout is UNVERIFIED — do not program >15 trusting either wording
+    until a gated capture (bus-off 100 ms, BRP 18) settles it.
+    """
     return encode_u32(value)[:2]
 
 
 def decode_u16_scalar(data: bytes) -> int:
+    """Decode a u16 LE nibble-swapped scalar (see encode_u16_scalar caveat)."""
     return decode_u32(data + b"\x00\x00")
 
 
