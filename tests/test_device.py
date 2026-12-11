@@ -121,6 +121,29 @@ def test_cleared_slot_rereads_as_empty():
     assert br.read_remap(0, 0).valid is False
 
 
+def test_disabled_rule_keeps_stored_fields():
+    # Bugbot round 2: valid=False with meaningful fields must round-trip,
+    # not collapse to defaults
+    f = FilterRule(valid=False, id_type=IdType.EXTENDED,
+                   frame_type=FrameType.DATA, id=0xA101, pass_count=3)
+    back = FilterRule.unpack(f.pack())
+    assert back.valid is False and back.id == 0xA101 and back.pass_count == 3
+    r = RemapRule(valid=False, src_id=0xA101, des_id=0xB202, count=5,
+                  src_port=1)
+    back = RemapRule.unpack(r.pack())
+    assert back.valid is False and back.src_id == 0xA101
+    assert back.des_id == 0xB202 and back.count == 5 and back.src_port == 1
+
+
+def test_disabled_slot_with_undecodable_fields_does_not_crash():
+    blob = bytearray(11)
+    blob[0] = 0x00          # valid nibble 0 (disabled)
+    blob[2] = 0x00          # FrameType(0) would raise
+    blob[3:7] = b"\x10\x1a\x00\x00"
+    back = FilterRule.unpack(bytes(blob))
+    assert back.valid is False
+
+
 def test_never_written_ff_slot_reads_as_empty():
     br, sim = make_bridge()
     sim.regs[(0x4, 1)] = bytes([0xFF]) * 11

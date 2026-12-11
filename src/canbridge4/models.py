@@ -102,17 +102,23 @@ class FilterRule:
     def unpack(cls, blob: bytes) -> "FilterRule":
         if len(blob) < FILTER_RULE_LEN:
             raise ValueError(f"filter rule too short: {len(blob)}")
-        # empty slot: valid nibble 0 (covers all-zero/cleared records) or
-        # never-written 0xFF fill — other fields are meaningless, do not cast
-        if decode_scalar(blob[0]) == 0 or all(b == 0xFF for b in blob):
+        # truly empty slot: all-zero (cleared) or all-0xFF (never written)
+        if not any(blob) or all(b == 0xFF for b in blob):
             return cls(valid=False)
-        return cls(
-            valid=bool(decode_scalar(blob[0])),
-            id_type=IdType(decode_scalar(blob[1])),
-            frame_type=FrameType(decode_scalar(blob[2])),
-            id=decode_u32(blob[3:7]),
-            pass_count=decode_scalar(blob[7]),
-        )
+        try:
+            return cls(
+                valid=bool(decode_scalar(blob[0])),
+                id_type=IdType(decode_scalar(blob[1])),
+                frame_type=FrameType(decode_scalar(blob[2])),
+                id=decode_u32(blob[3:7]),
+                pass_count=decode_scalar(blob[7]),
+            )
+        except ValueError:
+            # a DISABLED rule (valid nibble 0) can still carry stored fields:
+            # preserve them when decodable (above), never crash on the slot
+            if decode_scalar(blob[0]) == 0:
+                return cls(valid=False)
+            raise
 
 
 @dataclass
@@ -144,21 +150,27 @@ class RemapRule:
     def unpack(cls, blob: bytes) -> "RemapRule":
         if len(blob) < REMAP_RULE_LEN:
             raise ValueError(f"remap rule too short: {len(blob)}")
-        # empty slot: valid nibble 0 (covers all-zero/cleared records) or
-        # never-written 0xFF fill — other fields are meaningless, do not cast
-        if decode_scalar(blob[0]) == 0 or all(b == 0xFF for b in blob):
+        # truly empty slot: all-zero (cleared) or all-0xFF (never written)
+        if not any(blob) or all(b == 0xFF for b in blob):
             return cls(valid=False)
-        return cls(
-            valid=bool(decode_scalar(blob[0])),
-            src_id_type=IdType(decode_scalar(blob[1])),
-            src_frame=FrameType(decode_scalar(blob[2])),
-            des_id_type=IdType(decode_scalar(blob[3])),
-            des_frame=DesFrame(decode_scalar(blob[4])),
-            src_id=decode_u32(blob[5:9]),
-            des_id=decode_u32(blob[9:13]),
-            count=decode_u32(blob[13:17]),
-            src_port=decode_scalar(blob[17]) - 1,
-        )
+        try:
+            return cls(
+                valid=bool(decode_scalar(blob[0])),
+                src_id_type=IdType(decode_scalar(blob[1])),
+                src_frame=FrameType(decode_scalar(blob[2])),
+                des_id_type=IdType(decode_scalar(blob[3])),
+                des_frame=DesFrame(decode_scalar(blob[4])),
+                src_id=decode_u32(blob[5:9]),
+                des_id=decode_u32(blob[9:13]),
+                count=decode_u32(blob[13:17]),
+                src_port=decode_scalar(blob[17]) - 1,
+            )
+        except ValueError:
+            # a DISABLED rule (valid nibble 0) can still carry stored fields:
+            # preserve them when decodable (above), never crash on the slot
+            if decode_scalar(blob[0]) == 0:
+                return cls(valid=False)
+            raise
 
 
 @dataclass
