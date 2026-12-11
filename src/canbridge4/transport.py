@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import time
 
-from .codec import Response, build_read, build_write, parse_response, split_frames
+from .codec import (Response, build_read, build_write, echo_token,
+                    parse_response, split_frames)
 from .constants import CONFIG_BAUD
 
 
@@ -16,7 +17,8 @@ class SerialTransport:
     file-like object, which lets the offline simulator stand in for hardware).
 
     The device wraps replies in ``\\n`` and terminates each frame with ``;``.
-    A write is acknowledged with a bare ``<W,reg000,sub*1000;`` on live firmware.
+    A write is acknowledged with a bare ``<W,regecho,subecho;`` on live firmware.
+    Responses are validated against the expected echo tokens (see codec).
     """
 
     def __init__(self, port, timeout: float = 1.0):
@@ -65,10 +67,19 @@ class SerialTransport:
             raise TransportError(f"unparseable response: {line!r}")
         return resp
 
+    def _check_echo(self, resp: Response, reg: int, sub: int) -> None:
+        want_reg, want_sub = echo_token(reg), echo_token(sub)
+        if resp.reg_echo != want_reg or resp.sub_echo != want_sub:
+            raise TransportError(
+                f"response echo mismatch: asked reg{reg:x}/sub{sub:x} "
+                f"(echo {want_reg}/{want_sub}), got {resp.reg_echo}/{resp.sub_echo} "
+                f"in {resp.raw!r}")
+
     def read_reg(self, reg: int, sub: int) -> bytes:
         resp = self.transact(build_read(reg, sub))
         if resp.verb != "R":
             raise TransportError(f"expected read response, got {resp.raw!r}")
+        self._check_echo(resp, reg, sub)
         if resp.blob is None:
             raise TransportError(f"read response carried no blob: {resp.raw!r}")
         return resp.blob
@@ -77,7 +88,4 @@ class SerialTransport:
         resp = self.transact(build_write(reg, sub, blob))
         if resp.verb != "W":
             raise TransportError(f"expected write ack, got {resp.raw!r}")
-        if resp.reg != reg or resp.sub != sub:
-            raise TransportError(
-                f"write ack mismatch: asked reg{reg:x}/sub{sub}, "
-                f"got reg{resp.reg:x}/sub{resp.sub}")
+        self._check_echo(resp, reg, sub)
