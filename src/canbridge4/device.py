@@ -13,6 +13,16 @@ class DeviceError(RuntimeError):
     pass
 
 
+def _check_port(port: int) -> None:
+    if not isinstance(port, int) or not 0 <= port <= 3:
+        raise ValueError(f"port must be 0..3, got {port!r}")
+
+
+def _check_idx(idx: int) -> None:
+    if not isinstance(idx, int) or not 0 <= idx < MAX_RULES:
+        raise ValueError(f"rule index must be 0..{MAX_RULES - 1}, got {idx!r}")
+
+
 class CANBridge4:
     """Configure and diagnose a CAN Bridge 4 over its USB-CDC config port.
 
@@ -62,6 +72,7 @@ class CANBridge4:
 
     # --- port configuration ------------------------------------------------
     def read_port(self, port: int) -> PortConfig:
+        _check_port(port)
         blob = self._t.read_reg(REG_PORT, port + 1)
         return PortConfig.unpack(port, blob)
 
@@ -69,6 +80,7 @@ class CANBridge4:
         return [self.read_port(p) for p in range(4)]
 
     def write_port(self, cfg: PortConfig, verify: bool = True) -> None:
+        _check_port(cfg.port)
         cfg.validate()
         blob = cfg.pack()
         self._t.write_reg(REG_PORT, cfg.port + 1, blob)
@@ -81,46 +93,66 @@ class CANBridge4:
 
     # --- filter whitelist --------------------------------------------------
     def read_filter(self, port: int, idx: int) -> FilterRule:
+        _check_port(port)
+        _check_idx(idx)
         blob = self._t.read_reg(REG_FILTER[port], idx + 1)
         return FilterRule.unpack(blob)
 
     def read_filters(self, port: int, count: int = MAX_RULES) -> list[FilterRule]:
+        _check_port(port)
+        if not 1 <= count <= MAX_RULES:
+            raise ValueError(f"count must be 1..{MAX_RULES}, got {count!r}")
         return [self.read_filter(port, i) for i in range(count)]
 
     def write_filter(self, port: int, idx: int, rule: FilterRule,
                      verify: bool = True) -> None:
+        _check_port(port)
+        _check_idx(idx)
         blob = rule.pack()
         self._t.write_reg(REG_FILTER[port], idx + 1, blob)
         if verify and self._t.read_reg(REG_FILTER[port], idx + 1) != blob:
             raise DeviceError(f"filter {port}/{idx} read-back mismatch")
 
     def clear_filter(self, port: int, idx: int) -> None:
+        _check_port(port)
+        _check_idx(idx)
         self._t.write_reg(REG_FILTER[port], idx + 1, bytes(FILTER_RULE_LEN))
 
     # --- remap table -------------------------------------------------------
     def read_remap(self, port: int, idx: int) -> RemapRule:
+        _check_port(port)
+        _check_idx(idx)
         blob = self._t.read_reg(REG_REMAP[port], idx + 1)
         return RemapRule.unpack(blob)
 
     def read_remaps(self, port: int, count: int = MAX_RULES) -> list[RemapRule]:
+        _check_port(port)
+        if not 1 <= count <= MAX_RULES:
+            raise ValueError(f"count must be 1..{MAX_RULES}, got {count!r}")
         return [self.read_remap(port, i) for i in range(count)]
 
     def write_remap(self, port: int, idx: int, rule: RemapRule,
                     verify: bool = True) -> None:
+        _check_port(port)
+        _check_idx(idx)
         blob = rule.pack()
         self._t.write_reg(REG_REMAP[port], idx + 1, blob)
         if verify and self._t.read_reg(REG_REMAP[port], idx + 1) != blob:
             raise DeviceError(f"remap {port}/{idx} read-back mismatch")
 
     def clear_remap(self, port: int, idx: int) -> None:
+        _check_port(port)
+        _check_idx(idx)
         self._t.write_reg(REG_REMAP[port], idx + 1, bytes(REMAP_RULE_LEN))
 
     # --- diagnostics -------------------------------------------------------
     def read_diagnostics(self, port: int) -> Diagnostics:
+        _check_port(port)
         blob = self._t.read_reg(REG_MIRROR, port + 1)
         return Diagnostics.unpack(port, blob)
 
     def clear_diagnostics(self, port: int) -> None:
+        _check_port(port)
         from .constants import MIRROR_LEN
         self._t.write_reg(REG_MIRROR, port + 1, bytes(MIRROR_LEN))
 
