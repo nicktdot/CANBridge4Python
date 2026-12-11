@@ -10,10 +10,18 @@ Two encodings are used throughout:
 
 Request/response framing is plain ASCII, ``;``-terminated, no address prefix:
 
-    >R,<reg>,<sub>;                 read
+    >R,<reg>,<sub>;                 read (reg and sub are HEX on the wire)
     >W,<reg>,<sub>,<hexblob>;       write
-    <R,<reg>000,<sub*1000>,<blob>;  read response (blob = space-separated hex)
-    <W,<reg>000,<sub*1000>;         write ack (bare on live firmware)
+    <R,<regecho>,<subecho>,<blob>;  read response (blob = space-separated hex)
+    <W,<regecho>,<subecho>;         write ack (bare on live firmware)
+
+Echo rule (live-captured, 400 request/response pairs): the device echoes the
+request's reg/sub token **uppercased and right-padded with '0' to four
+characters** — it is NOT an arithmetic ``value << 12``. ``1`` echoes ``1000``,
+``01`` echoes ``0100``, ``a1`` echoes ``A100``, ``81`` echoes ``8100``. The
+echo is therefore ambiguous (``1`` and ``10`` both echo ``1000``) and must be
+validated by comparing against ``echo_token()`` of the request, never by
+decoding it back to a number.
 """
 from __future__ import annotations
 
@@ -62,21 +70,28 @@ def decode_u16_scalar(data: bytes) -> int:
 
 # --- framing ---------------------------------------------------------------
 
+def echo_token(value: int) -> str:
+    """The device's reg/sub echo: hex token, uppercased, right-padded to 4."""
+    return f"{value:x}".upper().ljust(4, "0")[:4]
+
+
 def build_read(reg: int, sub: int) -> bytes:
-    return f">R,{reg:x},{sub};".encode("ascii")
+    return f">R,{reg:x},{sub:x};".encode("ascii")
 
 
 def build_write(reg: int, sub: int, blob: bytes) -> bytes:
-    return f">W,{reg:x},{sub},{blob.hex()};".encode("ascii")
+    return f">W,{reg:x},{sub:x},{blob.hex()};".encode("ascii")
 
 
 @dataclass
 class Response:
     verb: str            # 'R' or 'W'
-    reg: int             # request register (high nibble page decoded)
-    sub: int             # request sub-block
+    reg: int             # legacy arithmetic decode — UNRELIABLE for reg > 0xF
+    sub: int             # legacy arithmetic decode — UNRELIABLE for 2-digit subs
     blob: bytes | None   # payload bytes (None for a bare write ack)
     raw: str
+    reg_echo: str = ""   # echo exactly as sent (uppercased) — validate with this
+    sub_echo: str = ""
 
 
 _READ_RE = re.compile(r"<([RW]),([0-9A-Fa-f]{4}),([0-9A-Fa-f]{4})(?:,(.*?))?;")
@@ -95,7 +110,8 @@ def parse_response(line: str) -> Response | None:
         hexstr = re.sub(r"\s+", "", blob_s)
         if hexstr:
             blob = bytes.fromhex(hexstr)
-    return Response(verb=verb, reg=reg, sub=sub, blob=blob, raw=line.strip())
+    return Response(verb=verb, reg=reg, sub=sub, blob=blob, raw=line.strip(),
+                    reg_echo=reg_s.upper(), sub_echo=sub_s.upper())
 
 
 def split_frames(buf: bytes) -> tuple[list[str], bytes]:

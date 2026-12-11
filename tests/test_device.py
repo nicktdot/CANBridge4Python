@@ -76,6 +76,28 @@ def test_remap_count_is_u32():
     assert RemapRule.unpack(blob).count == 618256
 
 
+@pytest.mark.parametrize("idx", [0, 9, 15, 99])
+def test_filter_roundtrip_high_indices(idx):
+    # issue #1: sub-index is hex on the wire; decimal formatting corrupted >=9
+    br, sim = make_bridge()
+    rule = FilterRule(id_type=IdType.EXTENDED, frame_type=FrameType.DATA,
+                      id=0xA101 + idx, pass_count=1)
+    br.write_filter(0, idx, rule)
+    assert (0x4, idx + 1) in sim.regs
+    back = br.read_filter(0, idx)
+    assert back.id == 0xA101 + idx and back.valid
+
+
+@pytest.mark.parametrize("idx", [0, 9, 15, 99])
+def test_remap_roundtrip_high_indices(idx):
+    br, sim = make_bridge()
+    rule = RemapRule(src_id=0xA101, des_id=0xB202 + idx, count=1, src_port=1)
+    br.write_remap(0, idx, rule)
+    assert (0x5, idx + 1) in sim.regs
+    back = br.read_remap(0, idx)
+    assert back.des_id == 0xB202 + idx and back.count == 1
+
+
 def test_read_filters_empty_slots():
     # issue #2: fresh simulator slots are all-zero; unpack must not cast enums
     br, _ = make_bridge()

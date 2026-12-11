@@ -1,7 +1,7 @@
 """Codec unit tests — known wire vectors captured from the live device."""
 from canbridge4.codec import (build_read, build_write, decode_scalar,
-                              decode_u32, encode_scalar, encode_u32,
-                              parse_response, split_frames)
+                              decode_u32, echo_token, encode_scalar,
+                              encode_u32, parse_response, split_frames)
 
 
 def test_ns_u32_known_vectors():
@@ -28,6 +28,31 @@ def test_scalar():
 def test_build_frames():
     assert build_read(2, 1) == b">R,2,1;"
     assert build_write(4, 1, bytes.fromhex("1010")) == b">W,4,1,1010;"
+
+
+def test_sub_index_is_hex_on_wire():
+    # live capture: the vendor GUI sends >R,4,a; .. >R,4,f; for rules 9..14
+    assert build_read(4, 10) == b">R,4,a;"
+    assert build_read(4, 16) == b">R,4,10;"
+    assert build_read(4, 100) == b">R,4,64;"
+    assert build_write(5, 100, b"\x10") == b">W,5,64,10;"
+
+
+def test_echo_token_right_pad_rule():
+    # live-captured pairs: token uppercased, right-padded with 0 to 4 chars
+    assert echo_token(1) == "1000"
+    assert echo_token(0x01) == "1000"     # same value, same echo
+    assert echo_token(0x11) == "1100"
+    assert echo_token(0xA1) == "A100"
+    assert echo_token(0x81) == "8100"
+    assert echo_token(0xF5) == "F500"
+
+
+def test_parse_keeps_raw_echoes():
+    r = parse_response("<R,4000,0100,00 ;")
+    assert r.reg_echo == "4000" and r.sub_echo == "0100"
+    r = parse_response("<R,8100,1000,00 00 00 00 ;")
+    assert r.reg_echo == "8100" and r.sub_echo == "1000"
 
 
 def test_parse_read_response():

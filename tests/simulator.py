@@ -58,12 +58,15 @@ class SimCANBridge4:
             return
         verb, reg_s, sub_s, blob_s = m.groups()
         reg, sub = int(reg_s, 16), int(sub_s, 16)
+        # live-device echo rule: request token uppercased, right-padded to 4
+        regf = reg_s.upper().ljust(4, "0")[:4]
+        subf = sub_s.upper().ljust(4, "0")[:4]
         if verb == "R":
             blob = self.regs.get((reg, sub), bytes(20))
             spaced = " ".join(f"{b:02X}" for b in blob)
-            self._out += f"\n<R,{reg << 12:04X},{sub * 0x1000:04X},{spaced} ;\n".encode()
+            self._out += f"\n<R,{regf},{subf},{spaced} ;\n".encode()
         else:
             blob = bytes.fromhex(re.sub(r"\s+", "", blob_s or ""))
             self.regs[(reg, sub)] = blob
             self.writes.append((reg, sub, blob))
-            self._out += f"\n<W,{reg << 12:04X},{sub * 0x1000:04X};\n".encode()
+            self._out += f"\n<W,{regf},{subf};\n".encode()
