@@ -137,6 +137,23 @@ def test_diagnostics_read_and_clear():
     assert sim.regs[(0x3, 4)] == bytes(28)
 
 
+def test_write_port_preserves_undocumented_bytes():
+    # issue #9: bytes 10..13 and 17..19 are undocumented; a write must not
+    # zero device state it does not model
+    br, sim = make_bridge()
+    rec = bytearray(sim.regs[(0x2, 1)])
+    rec[10:14] = b"\xDE\xAD\xBE\xEF"
+    rec[17:20] = b"\x12\x34\x56"
+    sim.regs[(0x2, 1)] = bytes(rec)
+    cfg = br.read_port(0)
+    cfg.baud = 250000
+    br.write_port(cfg)
+    stored = sim.regs[(0x2, 1)]
+    assert stored[10:14] == b"\xDE\xAD\xBE\xEF"
+    assert stored[17:20] == b"\x12\x34\x56"
+    assert br.read_port(0).baud == 250000
+
+
 def test_write_port_rejects_bad_baud():
     br, _ = make_bridge()
     cfg = br.read_port(0)
