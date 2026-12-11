@@ -18,8 +18,13 @@ REG_PORT = 0x2                   # sub 1..4 = CAN0..CAN3 port record (20 B)
 REG_MIRROR = 0x3                 # sub 1..4 = CAN0..CAN3 diagnostic mirror (28 B)
 REG_FILTER = {0: 0x4, 1: 0x6, 2: 0x8, 3: 0xA}   # per-port filter table, sub N = rule N (11 B)
 REG_REMAP = {0: 0x5, 1: 0x7, 2: 0x9, 3: 0xB}    # per-port remap table, sub N = rule N (18 B)
-REG_STATUS = 0x81                # CAN-core status page (4 B)
-REG_EXPORT = 0xB                 # export/import aggregate
+# REG_REMAP[3]=0xB is UNVERIFIED: inherited from an emulator map; live remap
+# writes were proven on reg 0x5 only, and the GUI's reg 0xB reads look like
+# the export aggregate below. See issue #4.
+REG_STATUS = 0x81                # CAN-core status page (4 B); echo is "8100"
+                                 # (right-padded token, NOT 0x81<<12 — see codec)
+REG_EXPORT = 0xB                 # export/import aggregate — UNVERIFIED, collides
+                                 # with REG_REMAP[3]; unused by the library (#4)
 
 PORT_COUNT = 4
 MAX_RULES = 100                  # filter and remap rules per port
