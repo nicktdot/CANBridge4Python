@@ -81,3 +81,11 @@ def test_filelike_without_drain_still_works():
     p = NoDrain([b"<R,1000,1000,40 BC 41 01 ;\n"])
     t = SerialTransport(p, timeout=0.5)
     assert t.read_reg(1, 1) == bytes.fromhex("40bc4101")
+
+
+def test_malformed_hex_payload_raises_transport_error():
+    # issue #35: a corrupted blob must surface as TransportError, not ValueError
+    p = FakePort([b"<R,1000,1000,ZZ ;\n"])
+    t = SerialTransport(p, timeout=0.5)
+    with pytest.raises(TransportError):
+        t.read_reg(1, 1)
