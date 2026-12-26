@@ -12,6 +12,12 @@ class TransportError(RuntimeError):
     pass
 
 
+# Largest legitimate single response is the 28-byte diagnostic mirror
+# (~84 hex chars + spacing); 8192 is generous headroom. A peer that streams
+# more than this without a ';' is noise or the wrong device — fail fast.
+MAX_BUF_BYTES = 8192
+
+
 class SerialTransport:
     """Line-framed request/response over a pyserial port (or any read/write
     file-like object, which lets the offline simulator stand in for hardware).
@@ -42,19 +48,30 @@ class SerialTransport:
     def _read_frame(self) -> str:
         deadline = time.monotonic() + self._timeout
         while time.monotonic() < deadline:
-            frames, rem = split_frames(self._buf)
-            if frames:
-                # keep extra complete frames AND the incomplete remainder,
-                # in stream order, for the next transaction
-                extra = ";".join(frames[1:])
-                self._buf = ((extra + ";") if extra else "").encode() + rem
-                return frames[0]
-            self._buf = rem
+            # The retained remainder never holds a complete frame, so only
+            # rescan when a ';' is present — avoids O(N²) rescans on noise.
+            if b";" in self._buf:
+                frames, rem = split_frames(self._buf)
+                if frames:
+                    # keep extra complete frames AND the incomplete remainder,
+                    # in stream order, for the next transaction
+                    extra = ";".join(frames[1:])
+                    self._buf = ((extra + ";") if extra else "").encode() + rem
+                    return frames[0]
+                self._buf = rem
             chunk = self._serial.read(256)
             if chunk:
                 self._buf += chunk
+                if len(self._buf) > MAX_BUF_BYTES:
+                    self._buf = b""
+                    raise TransportError(
+                        f"receive buffer exceeded {MAX_BUF_BYTES} bytes "
+                        "without a complete frame")
             else:
                 time.sleep(0.01)
+        # Drop any partial frame so the next transaction starts clean; a
+        # stale remainder could false-match an ambiguous echo token.
+        self._buf = b""
         raise TransportError("timeout waiting for response frame")
 
     def transact(self, cmd: bytes) -> Response:
@@ -71,6 +88,9 @@ class SerialTransport:
         line = self._read_frame()
         resp = parse_response(line)
         if resp is None:
+            # recovery simplicity: discard any frames queued behind the
+            # corrupt one rather than risk re-parsing poisoned state
+            self._buf = b""
             raise TransportError(f"unparseable response: {line!r}")
         return resp
 

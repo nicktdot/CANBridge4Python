@@ -89,3 +89,34 @@ def test_malformed_hex_payload_raises_transport_error():
     t = SerialTransport(p, timeout=0.5)
     with pytest.raises(TransportError):
         t.read_reg(1, 1)
+
+
+def test_oversized_stream_without_semicolon_fails_fast():
+    # issue #34: unbounded growth on a noisy/wrong peer is capped
+    from canbridge4.transport import MAX_BUF_BYTES
+    noise = b"X" * 256
+    p = FakePort([noise] * (MAX_BUF_BYTES // 256 + 2))
+    t = SerialTransport(p, timeout=0.5)
+    with pytest.raises(TransportError, match="buffer exceeded"):
+        t.read_reg(1, 1)
+    assert t._buf == b""
+
+
+def test_timeout_clears_partial_frame_and_recovers():
+    # issue #34: a partial frame left by a timeout must not poison the next
+    # transaction (ambiguous echo tokens make stale data dangerous)
+    p = FakePort([b"<R,1000,1000,40 BC"])
+    t = SerialTransport(p, timeout=0.05)
+    with pytest.raises(TransportError, match="timeout"):
+        t.read_reg(1, 1)
+    assert t._buf == b""
+    p.chunks.append(b"<R,1000,1000,40 BC 41 01 ;\n")
+    assert t.read_reg(1, 1) == bytes.fromhex("40bc4101")
+
+
+def test_unparseable_frame_clears_buffer():
+    p = FakePort([b"<R,1000,1000,ZZ ;\n<R,2000,1000,AB ;\n"])
+    t = SerialTransport(p, timeout=0.5)
+    with pytest.raises(TransportError, match="unparseable"):
+        t.read_reg(1, 1)
+    assert t._buf == b""
