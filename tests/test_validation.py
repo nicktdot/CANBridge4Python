@@ -161,6 +161,46 @@ def test_expert_mode_skips_stale_busoff_validation():
     cfg.pack()
 
 
+def test_remap_range_end_enforced():
+    # issue #28: start IDs fit but the inclusive range overflows the width
+    with pytest.raises(ValueError, match="source remap range"):
+        RemapRule(src_id=0x7F0, count=32, src_id_type=IdType.STANDARD,
+                  des_id=0x100).pack()
+    RemapRule(src_id=0x7F0, count=16, src_id_type=IdType.STANDARD,
+              des_id=0x100).pack()           # 0x7F0+15 = 0x7FF boundary ok
+    with pytest.raises(ValueError, match="destination remap range"):
+        RemapRule(src_id=0x100, des_id=0x7FF, count=2,
+                  src_id_type=IdType.STANDARD, des_id_type=IdType.STANDARD).pack()
+
+
+def test_frame_type_enums_validated():
+    # issue #28: raw ints outside the enums must not pack invalid wire bytes
+    with pytest.raises(ValueError):
+        FilterRule(frame_type=9).pack()
+    with pytest.raises(ValueError):
+        RemapRule(src_frame=0).pack()
+    with pytest.raises(ValueError):
+        RemapRule(des_frame=9).pack()
+
+
+def test_remap_unpack_src_port_sentinel_and_bounds():
+    # issue #28: wire 0x00 = "unset/any" is a documented stored state — it
+    # must stay readable (-1 sentinel), while wire >0x40 is truly invalid
+    base = RemapRule(src_id=0xA101, des_id=0xB202, src_port=1).pack()
+    unset = bytearray(base)
+    unset[17] = 0x00
+    r = RemapRule.unpack(bytes(unset))
+    assert r.valid and r.src_port == -1
+    bad = bytearray(base)
+    bad[17] = 0x50
+    with pytest.raises(ValueError):
+        RemapRule.unpack(bytes(bad))
+    bad[0] = 0x00                        # disabled rule: fallback, no crash
+    assert RemapRule.unpack(bytes(bad)).valid is False
+    with pytest.raises(ValueError):
+        RemapRule(src_port=-1).pack()    # sentinel is not writable
+
+
 def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
     # Bugbot round 2: models accept raw ints for id_type; the width guard
     # must still raise ValueError (not AttributeError on .name)
