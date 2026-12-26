@@ -189,6 +189,21 @@ def test_ports_expert_shows_timing_not_stale_fields(rig, capsys):
     assert "baud=" not in line and "busoff_ms=" not in line
 
 
+def test_ports_expert_zero_brp_shows_na(rig, capsys):
+    # Bugbot on #41: unpack does not enforce BRP_RANGE — a stored brp=0
+    # must render N/A, not crash the whole listing with ZeroDivisionError.
+    # pack() validates brp>=1, so write the record bytes directly.
+    sim, br = rig
+    rec = bytearray(sim.regs[(0x2, 1)])
+    rec[0] = 0x10                      # EXPERT mode
+    rec[4:6] = b"\x00\x00"             # brp = 0
+    sim.regs[(0x2, 1)] = bytes(rec)
+    assert run(["ports"]) == 0
+    line = [ln for ln in capsys.readouterr().out.splitlines()
+            if ln.startswith("CAN0:")][0]
+    assert "rate=N/A" in line and "sample=N/A" in line
+
+
 def test_remaps_unset_src_port_shows_any(rig, capsys):
     # issue #28: wire b17=0x00 ("unset/any") renders as any, not CAN-1
     from canbridge4 import RemapRule

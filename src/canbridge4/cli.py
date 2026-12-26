@@ -80,11 +80,16 @@ def cmd_ports(br, args):
             # so busoff_ms would actually display the prescaler — show the
             # timing fields, the computed rate and the sample point instead
             tq = cfg.tseg1 + cfg.tseg2 + 1
-            rate = CAN_CLOCK_HZ // (cfg.brp * tq)
-            sp = (cfg.tseg1 + 1) / tq * 100
+            if cfg.brp > 0:
+                rate = str(CAN_CLOCK_HZ // (cfg.brp * tq))
+                sp = f"{(cfg.tseg1 + 1) / tq * 100:.1f}%"
+            else:
+                # unpack does not enforce BRP_RANGE: an externally written
+                # or uninitialized record can hold brp=0 — display, not crash
+                rate, sp = "N/A", "N/A"
             print(f"CAN{cfg.port}: mode=EXPERT brp={cfg.brp} tseg1={cfg.tseg1} "
                   f"tseg2={cfg.tseg2} sjw={cfg.sjw} rate={rate} "
-                  f"sample={sp:.1f}% {common}")
+                  f"sample={sp} {common}")
         else:
             print(f"CAN{cfg.port}: baud={cfg.baud} mode={cfg.baud_mode.name} "
                   f"{common} busoff_ms={cfg.busoff_ms}")
