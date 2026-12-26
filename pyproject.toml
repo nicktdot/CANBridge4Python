@@ -22,7 +22,7 @@ classifiers = [
 dependencies = ["pyserial>=3.4"]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=9.0.3"]
 
 [project.scripts]
 canbridge4 = "canbridge4.cli:main"
