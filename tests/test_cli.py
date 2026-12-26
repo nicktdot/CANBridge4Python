@@ -166,6 +166,29 @@ def test_bad_timeout_rejected_at_argparse(bad, capsys):
     assert "Traceback" not in capsys.readouterr().err
 
 
+def test_ports_preset_line_unchanged(rig, capsys):
+    assert run(["ports"]) == 0
+    out = capsys.readouterr().out
+    assert "CAN0: baud=500000 mode=PRESET" in out
+    assert "busoff_ms=" in out
+
+
+def test_ports_expert_shows_timing_not_stale_fields(rig, capsys):
+    # issue #41: expert mode must show brp/tseg1/tseg2/sjw + rate + sample
+    # point, not the stale baud or the mislabeled busoff_ms (= BRP)
+    assert run(["set-port", "0", "--mode", "expert", "--brp", "9",
+                "--tseg1", "5", "--tseg2", "2", "--sjw", "1"]) == 0
+    capsys.readouterr()
+    assert run(["ports"]) == 0
+    line = [l for l in capsys.readouterr().out.splitlines()
+            if l.startswith("CAN0:")][0]
+    assert "mode=EXPERT" in line
+    assert "brp=9 tseg1=5 tseg2=2 sjw=1" in line
+    assert "rate=1000000" in line          # 72M / (9 * 8)
+    assert "sample=75.0%" in line          # (5+1)/8
+    assert "baud=" not in line and "busoff_ms=" not in line
+
+
 def test_remaps_unset_src_port_shows_any(rig, capsys):
     # issue #28: wire b17=0x00 ("unset/any") renders as any, not CAN-1
     from canbridge4 import RemapRule

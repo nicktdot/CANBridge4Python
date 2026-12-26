@@ -70,11 +70,24 @@ def cmd_info(br, args):
 
 
 def cmd_ports(br, args):
+    from .constants import CAN_CLOCK_HZ
     for cfg in br.read_all_ports():
         fwd = ",".join(str(q) for q in sorted(cfg.forward_to)) or "-"
-        print(f"CAN{cfg.port}: baud={cfg.baud} mode={cfg.baud_mode.name} "
-              f"enabled={cfg.enabled} forward=[{fwd}] term={cfg.termination} "
-              f"remote_filter={cfg.remote_filter} busoff_ms={cfg.busoff_ms}")
+        common = (f"enabled={cfg.enabled} forward=[{fwd}] term={cfg.termination} "
+                  f"remote_filter={cfg.remote_filter}")
+        if cfg.baud_mode == BaudMode.EXPERT:
+            # the bps field is stale in expert mode and bytes 4-5 hold BRP,
+            # so busoff_ms would actually display the prescaler — show the
+            # timing fields, the computed rate and the sample point instead
+            tq = cfg.tseg1 + cfg.tseg2 + 1
+            rate = CAN_CLOCK_HZ // (cfg.brp * tq)
+            sp = (cfg.tseg1 + 1) / tq * 100
+            print(f"CAN{cfg.port}: mode=EXPERT brp={cfg.brp} tseg1={cfg.tseg1} "
+                  f"tseg2={cfg.tseg2} sjw={cfg.sjw} rate={rate} "
+                  f"sample={sp:.1f}% {common}")
+        else:
+            print(f"CAN{cfg.port}: baud={cfg.baud} mode={cfg.baud_mode.name} "
+                  f"{common} busoff_ms={cfg.busoff_ms}")
 
 
 def cmd_set_port(br, args):
