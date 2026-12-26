@@ -5,7 +5,7 @@ from .constants import (DEVICE_ID_WORD, HANDSHAKE_READ, MAX_RULES, REG_FILTER,
                         REG_MIRROR, REG_PORT, REG_REMAP, REG_STATUS,
                         FILTER_RULE_LEN, PORT_RECORD_LEN, REMAP_RULE_LEN)
 from .models import Diagnostics, FilterRule, PortConfig, RemapRule
-from .transport import SerialTransport, TransportError
+from .transport import SerialTransport
 
 
 class DeviceError(RuntimeError):

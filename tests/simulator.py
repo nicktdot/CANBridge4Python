@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import re
 
-from canbridge4.codec import build_read, build_write, encode_u32
-from canbridge4.constants import (FILTER_RULE_LEN, PORT_RECORD_LEN,
+from canbridge4.constants import (FILTER_RULE_LEN,
                                   REG_FILTER, REG_ID, REG_MIRROR, REG_PORT,
                                   REG_REMAP, REG_STATUS, REMAP_RULE_LEN,
                                   MIRROR_LEN)
