@@ -39,6 +39,19 @@ def _check_cleared(blob: bytes, what: str) -> None:
         raise DeviceError(f"{what} not empty after clear")
 
 
+def _check_remap_write(port: int) -> None:
+    # CAN3's remap register 0xB is shared with the export/import aggregate;
+    # live writes are proven on reg 0x5 (CAN0) only. Refuse CAN3 remap writes
+    # until a vendor-client capture confirms the write map (issue #25). Reads
+    # stay available — they are non-destructive and live-shape-proven.
+    _check_port(port)
+    if port == 3:
+        raise DeviceError(
+            "CAN3 remap writes use register 0xB, whose write map is unverified "
+            "(it is shared with the export/import aggregate); refusing until a "
+            "live capture confirms it — see issue #25")
+
+
 class CANBridge4:
     """Configure and diagnose a CAN Bridge 4 over its USB-CDC config port.
 
@@ -176,7 +189,7 @@ class CANBridge4:
 
     def write_remap(self, port: int, idx: int, rule: RemapRule,
                     verify: bool = True) -> None:
-        _check_port(port)
+        _check_remap_write(port)
         _check_idx(idx)
         blob = rule.pack()
         self._t.write_reg(REG_REMAP[port], idx + 1, blob)
@@ -184,7 +197,7 @@ class CANBridge4:
             raise DeviceError(f"remap {port}/{idx} read-back mismatch")
 
     def clear_remap(self, port: int, idx: int, verify: bool = True) -> None:
-        _check_port(port)
+        _check_remap_write(port)
         _check_idx(idx)
         self._t.write_reg(REG_REMAP[port], idx + 1, bytes(REMAP_RULE_LEN))
         if verify:

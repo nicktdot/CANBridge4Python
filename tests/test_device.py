@@ -252,6 +252,22 @@ def test_clear_remap_failure_raises_and_verify_false_skips():
         br.clear_remap(0, 0)
 
 
+def test_can3_remap_writes_refused_until_capture():
+    # issue #25: reg 0xB write map unverified (shared with export aggregate)
+    br, sim = make_bridge()
+    rule = RemapRule(src_id=0xA101, des_id=0xB202, src_port=1)
+    with pytest.raises(DeviceError, match="unverified"):
+        br.write_remap(3, 0, rule)
+    with pytest.raises(DeviceError, match="unverified"):
+        br.clear_remap(3, 0)
+    assert sim.writes == []
+    # reads stay available (non-destructive, live-shape-proven)
+    assert br.read_remap(3, 0).valid is False
+    # other ports unaffected
+    br.write_remap(2, 0, rule)
+    assert br.read_remap(2, 0).src_id == 0xA101
+
+
 def test_diagnostics_read_and_clear():
     br, sim = make_bridge()
     d = br.read_diagnostics(3)

@@ -166,6 +166,14 @@ def test_bad_timeout_rejected_at_argparse(bad, capsys):
     assert "Traceback" not in capsys.readouterr().err
 
 
+def test_set_remap_can3_refused(rig, capsys):
+    # issue #25: the CLI inherits the CAN3 remap write guard
+    assert run(["set-remap", "3", "0", "--src", "0x123", "--des", "0x124"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "unverified" in err
+    assert rig[0].writes == []
+
+
 def test_tseg1_encodable_range():
     from canbridge4 import PortConfig
     from canbridge4.constants import BaudMode
