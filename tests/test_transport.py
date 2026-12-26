@@ -120,3 +120,19 @@ def test_unparseable_frame_clears_buffer():
     with pytest.raises(TransportError, match="unparseable"):
         t.read_reg(1, 1)
     assert t._buf == b""
+
+
+def test_timeout_discards_unread_suffix_on_undrained_port():
+    # Bugbot on #44: without reset_input_buffer, the unread suffix of a late
+    # response stays on the port at timeout and must not prefix the next
+    # transaction. The 0.005 s deadline expires during the first empty-read
+    # sleep, leaving the third chunk (the suffix) unread on the port.
+    class NoDrain(FakePort):
+        reset_input_buffer = None
+
+    p = NoDrain([b"<R,1000,1000,40 BC", b"", b"41 01 ;\n"])
+    t = SerialTransport(p, timeout=0.005)
+    with pytest.raises(TransportError, match="timeout"):
+        t.read_reg(1, 1)
+    p.chunks.append(b"<R,2000,1000,AB ;\n")
+    assert t.read_reg(2, 1) == bytes.fromhex("ab")

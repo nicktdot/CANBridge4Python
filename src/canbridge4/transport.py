@@ -72,7 +72,22 @@ class SerialTransport:
         # Drop any partial frame so the next transaction starts clean; a
         # stale remainder could false-match an ambiguous echo token.
         self._buf = b""
+        self._discard_pending()
         raise TransportError("timeout waiting for response frame")
+
+    def _discard_pending(self) -> None:
+        # On a file-like port without reset_input_buffer, unread leftovers
+        # (e.g. the suffix of a late response) would otherwise prefix the
+        # next transaction. Reads are bounded: open() sets a 0.05 s serial
+        # timeout and simulator reads return immediately.
+        drain = getattr(self._serial, "reset_input_buffer", None)
+        if drain:
+            drain()
+            return
+        while True:
+            chunk = self._serial.read(256)
+            if not chunk:
+                break
 
     def transact(self, cmd: bytes) -> Response:
         # Drain stale kernel bytes before writing; keep the transport-level
