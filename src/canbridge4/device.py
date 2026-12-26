@@ -52,7 +52,14 @@ class CANBridge4:
     @classmethod
     def open(cls, device: str, timeout: float = 1.0) -> "CANBridge4":
         br = cls(SerialTransport.open(device, timeout=timeout))
-        br.connect()
+        try:
+            br.connect()
+        except Exception:
+            # a leaked COM handle blocks an immediate retry on Windows;
+            # SerialTransport.close() swallows close errors, so the original
+            # handshake exception propagates cleanly
+            br.close()
+            raise
         return br
 
     def __enter__(self) -> "CANBridge4":
@@ -70,12 +77,16 @@ class CANBridge4:
         h = blob.hex()
         if len(h) < 8:
             raise DeviceError(f"short handshake blob: {h}")
-        self.device_id = int(h[3] + h[2] + h[1] + h[0], 16)
-        self.version = h[4:8]
-        if self.device_id != DEVICE_ID_WORD:
+        device_id = int(h[3] + h[2] + h[1] + h[0], 16)
+        version = h[4:8]
+        if device_id != DEVICE_ID_WORD:
             raise DeviceError(
-                f"not a CAN Bridge 4: id word 0x{self.device_id:04X} "
+                f"not a CAN Bridge 4: id word 0x{device_id:04X} "
                 f"(expected 0x{DEVICE_ID_WORD:04X})")
+        # assign only after the identity check — a rejected instance stays
+        # uninitialized instead of carrying a wrong device's identity
+        self.device_id = device_id
+        self.version = version
         return self.device_id
 
     # --- port configuration ------------------------------------------------

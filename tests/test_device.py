@@ -27,6 +27,37 @@ def test_connect_rejects_wrong_id():
         br.connect()
 
 
+def test_rejected_identity_leaves_attrs_none():
+    # issue #37: connect() must not mutate self before the identity check
+    sim = SimCANBridge4()
+    sim.regs[(0x1, 1)] = bytes.fromhex("00000000")
+    br = CANBridge4(SerialTransport(sim, timeout=0.5))
+    with pytest.raises(DeviceError):
+        br.connect()
+    assert br.device_id is None and br.version is None
+
+
+def test_open_closes_transport_on_failed_handshake(monkeypatch):
+    # issue #37: a leaked COM handle blocks immediate retries on Windows
+    from canbridge4 import device as device_mod
+    sim = SimCANBridge4()
+    sim.regs[(0x1, 1)] = bytes.fromhex("00000000")
+    t = SerialTransport(sim, timeout=0.5)
+    closed = []
+    orig_close = t.close
+
+    def tracking_close():
+        closed.append(True)
+        orig_close()
+
+    t.close = tracking_close
+    monkeypatch.setattr(device_mod.SerialTransport, "open",
+                        classmethod(lambda cls, device, timeout=1.0: t))
+    with pytest.raises(DeviceError):
+        CANBridge4.open("/dev/null")
+    assert closed == [True]
+
+
 def test_port_roundtrip():
     br, _ = make_bridge()
     cfg = br.read_port(0)
