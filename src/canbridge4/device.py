@@ -144,10 +144,12 @@ class CANBridge4:
         if verify and self._t.read_reg(REG_FILTER[port], idx + 1) != blob:
             raise DeviceError(f"filter {port}/{idx} read-back mismatch")
 
-    def clear_filter(self, port: int, idx: int) -> None:
+    def clear_filter(self, port: int, idx: int, verify: bool = True) -> None:
         _check_port(port)
         _check_idx(idx)
         self._t.write_reg(REG_FILTER[port], idx + 1, bytes(FILTER_RULE_LEN))
+        if verify and self.read_filter(port, idx).valid:
+            raise DeviceError(f"filter {port}/{idx} still valid after clear")
 
     # --- remap table -------------------------------------------------------
     def read_remap(self, port: int, idx: int) -> RemapRule:
@@ -172,10 +174,12 @@ class CANBridge4:
         if verify and self._t.read_reg(REG_REMAP[port], idx + 1) != blob:
             raise DeviceError(f"remap {port}/{idx} read-back mismatch")
 
-    def clear_remap(self, port: int, idx: int) -> None:
+    def clear_remap(self, port: int, idx: int, verify: bool = True) -> None:
         _check_port(port)
         _check_idx(idx)
         self._t.write_reg(REG_REMAP[port], idx + 1, bytes(REMAP_RULE_LEN))
+        if verify and self.read_remap(port, idx).valid:
+            raise DeviceError(f"remap {port}/{idx} still valid after clear")
 
     # --- diagnostics -------------------------------------------------------
     def read_diagnostics(self, port: int) -> Diagnostics:
@@ -184,6 +188,9 @@ class CANBridge4:
         return Diagnostics.unpack(port, blob)
 
     def clear_diagnostics(self, port: int) -> None:
+        """No read-back verification by design: live bus traffic can increment
+        the counters between the clear and any read-back, so an equality check
+        would be flaky. A reset check is only meaningful on an idle port."""
         _check_port(port)
         from .constants import MIRROR_LEN
         self._t.write_reg(REG_MIRROR, port + 1, bytes(MIRROR_LEN))

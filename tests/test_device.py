@@ -187,6 +187,54 @@ def test_never_written_ff_slot_reads_as_empty():
     assert br.read_remap(0, 0).valid is False
 
 
+def test_clear_filter_verified_success_and_ff_slot():
+    # issue #38: cleared (all-zero) and never-written (all-0xFF) slots both
+    # read valid=False — verification must accept both
+    br, sim = make_bridge()
+    br.write_filter(0, 0, FilterRule(id=0xA101))
+    br.clear_filter(0, 0)                      # zero read-back
+    sim.regs[(0x4, 2)] = bytes([0xFF]) * 11
+    br.clear_filter(0, 1)                      # 0xFF read-back
+
+
+def _ack_but_ignore_writes(sim, key):
+    """Device ACKs the write but the slot keeps its old value (failed clear)."""
+    saved = sim.regs[key]
+    orig_write = sim.write
+
+    def write_then_restore(data):
+        orig_write(data)
+        sim.regs[key] = saved
+
+    sim.write = write_then_restore
+
+
+def test_clear_filter_failure_raises():
+    br, sim = make_bridge()
+    br.write_filter(0, 0, FilterRule(id=0xA101))
+    _ack_but_ignore_writes(sim, (0x4, 1))
+    with pytest.raises(DeviceError, match="still valid after clear"):
+        br.clear_filter(0, 0)
+
+
+def test_clear_remap_failure_raises_and_verify_false_skips():
+    br, sim = make_bridge()
+    br.write_remap(0, 0, RemapRule(src_id=0xA101, des_id=0xB202, src_port=1))
+    reads = []
+    orig_read = br.read_remap
+
+    def counting_read(port, idx):
+        reads.append((port, idx))
+        return orig_read(port, idx)
+
+    br.read_remap = counting_read
+    _ack_but_ignore_writes(sim, (0x5, 1))  # capture the valid rule first
+    br.clear_remap(0, 0, verify=False)
+    assert reads == []                     # no read-back when verify=False
+    with pytest.raises(DeviceError, match="still valid after clear"):
+        br.clear_remap(0, 0)
+
+
 def test_diagnostics_read_and_clear():
     br, sim = make_bridge()
     d = br.read_diagnostics(3)
