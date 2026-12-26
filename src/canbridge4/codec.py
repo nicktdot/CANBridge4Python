@@ -67,6 +67,8 @@ def encode_u16_scalar(value: int) -> bytes:
     >15 layout is UNVERIFIED — do not program >15 trusting either wording
     until a gated capture (bus-off 100 ms, BRP 18) settles it.
     """
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
+        raise ValueError(f"u16 scalar out of range: {value!r}")
     return encode_u32(value)[:2]
 
 
