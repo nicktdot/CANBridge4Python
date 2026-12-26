@@ -213,8 +213,25 @@ def test_clear_filter_failure_raises():
     br, sim = make_bridge()
     br.write_filter(0, 0, FilterRule(id=0xA101))
     _ack_but_ignore_writes(sim, (0x4, 1))
-    with pytest.raises(DeviceError, match="still valid after clear"):
+    with pytest.raises(DeviceError, match="not empty after clear"):
         br.clear_filter(0, 0)
+
+
+def test_clear_retained_disabled_record_raises():
+    # Bugbot on #38: a DISABLED record unpacks valid=False but is not an
+    # empty slot — a clear that leaves it in place did not land
+    br, sim = make_bridge()
+    disabled = FilterRule(valid=False, id=0xA101, pass_count=3).pack()
+    sim.regs[(0x4, 1)] = disabled
+    _ack_but_ignore_writes(sim, (0x4, 1))
+    with pytest.raises(DeviceError, match="not empty after clear"):
+        br.clear_filter(0, 0)
+    disabled_r = RemapRule(valid=False, src_id=0xA101, des_id=0xB202,
+                           src_port=1).pack()
+    sim.regs[(0x5, 1)] = disabled_r
+    _ack_but_ignore_writes(sim, (0x5, 1))
+    with pytest.raises(DeviceError, match="not empty after clear"):
+        br.clear_remap(0, 0)
 
 
 def test_clear_remap_failure_raises_and_verify_false_skips():
@@ -231,7 +248,7 @@ def test_clear_remap_failure_raises_and_verify_false_skips():
     _ack_but_ignore_writes(sim, (0x5, 1))  # capture the valid rule first
     br.clear_remap(0, 0, verify=False)
     assert reads == []                     # no read-back when verify=False
-    with pytest.raises(DeviceError, match="still valid after clear"):
+    with pytest.raises(DeviceError, match="not empty after clear"):
         br.clear_remap(0, 0)
 
 
