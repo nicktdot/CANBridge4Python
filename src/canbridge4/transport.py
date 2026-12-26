@@ -1,6 +1,7 @@
 """Serial transport for the CAN Bridge 4 USB-CDC config port."""
 from __future__ import annotations
 
+import math
 import time
 
 from .codec import (Response, build_read, build_write, echo_token,
@@ -28,6 +29,10 @@ class SerialTransport:
     """
 
     def __init__(self, port, timeout: float = 1.0):
+        # <=0 or NaN times out instantly; inf hangs forever — reject both
+        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                or not math.isfinite(timeout) or timeout <= 0):
+            raise ValueError(f"timeout must be a finite number > 0, got {timeout!r}")
         self._serial = port
         self._timeout = timeout
         self._buf = b""

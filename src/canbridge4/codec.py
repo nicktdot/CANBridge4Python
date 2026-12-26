@@ -82,11 +82,21 @@ def echo_token(value: int) -> str:
     return f"{value:x}".upper().ljust(4, "0")[:4]
 
 
+def _check_reg_sub(reg: int, sub: int) -> None:
+    # the wire tokens are hex, right-padded to 4 chars by the device echo;
+    # out-of-range values would emit malformed frames or truncated echoes
+    for name, v in (("reg", reg), ("sub", sub)):
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 0xFFFF:
+            raise ValueError(f"{name} must be an int in 0..0xFFFF, got {v!r}")
+
+
 def build_read(reg: int, sub: int) -> bytes:
+    _check_reg_sub(reg, sub)
     return f">R,{reg:x},{sub:x};".encode("ascii")
 
 
 def build_write(reg: int, sub: int, blob: bytes) -> bytes:
+    _check_reg_sub(reg, sub)
     return f">W,{reg:x},{sub:x},{blob.hex()};".encode("ascii")
 
 

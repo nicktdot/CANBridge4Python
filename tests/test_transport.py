@@ -169,6 +169,13 @@ def test_discard_bounded_on_streaming_peer(monkeypatch):
         t.read_reg(1, 1)
 
 
+@pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), True, "1"])
+def test_invalid_timeout_refused(bad):
+    # issue #40: <=0/NaN time out instantly, inf hangs — reject at construction
+    with pytest.raises(ValueError):
+        SerialTransport(FakePort([]), timeout=bad)
+
+
 def test_open_requests_exclusive_access(monkeypatch):
     # issue #36: the pyserial open must request exclusive mode
     import serial
