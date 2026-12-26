@@ -35,3 +35,12 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# Pin the pre-0.16 default rule set explicitly: ruff 0.16.0 expanded the
+# defaults to 413 rules (incl. I001), which would fail this tree. An
+# explicit select keeps CI deterministic across ruff releases.
+select = ["E4", "E7", "E9", "F"]
