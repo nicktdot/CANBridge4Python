@@ -260,6 +260,20 @@ def test_diagnostics_read_and_clear():
     assert sim.regs[(0x3, 4)] == bytes(28)
 
 
+def test_diagnostics_short_blob_refused():
+    # issue #39: a truncated mirror must raise, not report zero counters
+    from canbridge4.models import Diagnostics
+    with pytest.raises(ValueError, match="too short"):
+        Diagnostics.unpack(0, b"\x00\x01")
+    Diagnostics.unpack(0, bytes(28))            # exact length ok
+    d = Diagnostics.unpack(0, bytes(30))        # longer: prefix tolerated
+    assert d.raw == bytes(30)
+    br, sim = make_bridge()
+    sim.regs[(0x3, 1)] = b"\x00" * 20           # truncated device reply
+    with pytest.raises(ValueError):
+        br.read_diagnostics(0)
+
+
 def test_write_port_preserves_undocumented_bytes():
     # issue #9: bytes 10..13 and 17..19 are undocumented; a write must not
     # zero device state it does not model

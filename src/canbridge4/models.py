@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 
 from .codec import (decode_scalar, decode_u16_scalar, decode_u32,
                     encode_scalar, encode_u16_scalar, encode_u32)
-from .constants import (BAUD_MAX, BAUD_MIN, FILTER_RULE_LEN, PORT_RECORD_LEN,
-                        REMAP_RULE_LEN, BaudMode, DesFrame, FrameType, IdType)
+from .constants import (BAUD_MAX, BAUD_MIN, FILTER_RULE_LEN, MIRROR_LEN,
+                        PORT_RECORD_LEN, REMAP_RULE_LEN, BaudMode, DesFrame,
+                        FrameType, IdType)
 
 
 def _check_id_width(id_value: int, id_type: IdType) -> None:
@@ -258,7 +259,12 @@ class Diagnostics:
 
     @classmethod
     def unpack(cls, port: int, blob: bytes) -> "Diagnostics":
-        b = blob.ljust(28, b"\x00")
+        # a truncated read must not report affirmative zero counters —
+        # consistent with the other models' short-blob refusal. Live mirror
+        # reads return exactly MIRROR_LEN bytes; longer blobs use the prefix.
+        if len(blob) < MIRROR_LEN:
+            raise ValueError(f"diagnostic mirror too short: {len(blob)}")
+        b = blob.ljust(MIRROR_LEN, b"\x00")
         return cls(
             port=port, raw=bytes(blob),
             baud=decode_u32(b[4:8]),
