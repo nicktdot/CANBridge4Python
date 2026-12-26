@@ -1,4 +1,6 @@
 """Transport buffering — kernel drain, remainder preservation, stale frames."""
+import os
+
 import pytest
 
 from canbridge4.codec import build_read
@@ -165,3 +167,38 @@ def test_discard_bounded_on_streaming_peer(monkeypatch):
     t = SerialTransport(StreamPort([]), timeout=0.015)
     with pytest.raises(TransportError, match="timeout"):
         t.read_reg(1, 1)
+
+
+def test_open_requests_exclusive_access(monkeypatch):
+    # issue #36: the pyserial open must request exclusive mode
+    import serial
+    seen = {}
+
+    class FakeSerial:
+        def __init__(self, *a, **kw):
+            seen.update(kw)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(serial, "Serial", FakeSerial)
+    SerialTransport.open("/dev/null", timeout=1.0)
+    assert seen.get("exclusive") is True
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_second_exclusive_open_fails_fast():
+    # issue #36: on POSIX a second exclusive opener must raise, not interleave
+    import serial
+    master, slave = os.openpty()
+    try:
+        path = os.ttyname(slave)
+        t1 = SerialTransport.open(path, timeout=0.2)
+        try:
+            with pytest.raises(serial.SerialException):
+                SerialTransport.open(path, timeout=0.2)
+        finally:
+            t1.close()
+    finally:
+        os.close(master)
+        os.close(slave)

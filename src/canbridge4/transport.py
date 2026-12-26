@@ -35,8 +35,14 @@ class SerialTransport:
     @classmethod
     def open(cls, device: str, timeout: float = 1.0) -> "SerialTransport":
         import serial  # pyserial, imported lazily so the codec works without it
+        # exclusive=True: POSIX takes flock(LOCK_EX|LOCK_NB) so a second
+        # exclusive opener fails fast instead of interleaving frames; the
+        # win32 backend opens exclusive by default and accepts True. The
+        # POSIX lock is ADVISORY — it only excludes openers that also request
+        # exclusive mode (pyserial >= 3.3).
         ser = serial.Serial(device, CONFIG_BAUD, bytesize=8, parity="N",
-                            stopbits=1, timeout=0.05, write_timeout=timeout)
+                            stopbits=1, timeout=0.05, write_timeout=timeout,
+                            exclusive=True)
         return cls(ser, timeout=timeout)
 
     def close(self) -> None:
