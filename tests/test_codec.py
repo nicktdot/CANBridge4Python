@@ -84,3 +84,12 @@ def test_split_frames():
     assert len(frames) == 2
     assert frames[0].endswith(";")
     assert rem == b"\npar"
+
+
+def test_parse_malformed_hex_returns_none():
+    # issue #35: non-hex and odd-length blobs must not leak ValueError
+    assert parse_response("<R,1000,1000,ZZ;") is None
+    assert parse_response("<R,1000,1000,40 B;") is None
+    assert parse_response("<R,1000,1000,40 BC 41 0G ;") is None
+    # well-formed frames still parse
+    assert parse_response("<R,1000,1000,40 BC 41 01 ;").blob == bytes.fromhex("40bc4101")

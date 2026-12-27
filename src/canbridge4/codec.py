@@ -116,7 +116,13 @@ def parse_response(line: str) -> Response | None:
     if blob_s is not None:
         hexstr = re.sub(r"\s+", "", blob_s)
         if hexstr:
-            blob = bytes.fromhex(hexstr)
+            try:
+                blob = bytes.fromhex(hexstr)
+            except ValueError:
+                # serial noise / bit flip / malformed reply: treat as an
+                # unparseable frame so transact() raises TransportError
+                # instead of leaking ValueError past callers' error handling
+                return None
     return Response(verb=verb, reg=reg, sub=sub, blob=blob, raw=line.strip(),
                     reg_echo=reg_s.upper(), sub_echo=sub_s.upper())
 
