@@ -78,16 +78,22 @@ class SerialTransport:
     def _discard_pending(self) -> None:
         # On a file-like port without reset_input_buffer, unread leftovers
         # (e.g. the suffix of a late response) would otherwise prefix the
-        # next transaction. Reads are bounded: open() sets a 0.05 s serial
-        # timeout and simulator reads return immediately.
+        # next transaction. Bounded by the same deadline and byte cap as
+        # normal reads — a streaming peer must not turn recovery into a hang
+        # (Bugbot round 2). Injected file-like ports must have bounded reads
+        # (pyserial sets a 0.05 s serial timeout; simulator reads return
+        # immediately); a single blocking read() cannot be preempted here.
         drain = getattr(self._serial, "reset_input_buffer", None)
         if drain:
             drain()
             return
-        while True:
+        deadline = time.monotonic() + self._timeout
+        dropped = 0
+        while time.monotonic() < deadline and dropped <= MAX_BUF_BYTES:
             chunk = self._serial.read(256)
             if not chunk:
                 break
+            dropped += len(chunk)
 
     def transact(self, cmd: bytes) -> Response:
         # Drain stale kernel bytes before writing; keep the transport-level
