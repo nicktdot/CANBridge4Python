@@ -166,6 +166,17 @@ def test_bad_timeout_rejected_at_argparse(bad, capsys):
     assert "Traceback" not in capsys.readouterr().err
 
 
+def test_remaps_unset_src_port_shows_any(rig, capsys):
+    # issue #28: wire b17=0x00 ("unset/any") renders as any, not CAN-1
+    from canbridge4 import RemapRule
+    sim, br = rig
+    blob = bytearray(RemapRule(src_id=0xA101, des_id=0xB202, src_port=1).pack())
+    blob[17] = 0x00
+    sim.regs[(0x5, 1)] = bytes(blob)
+    assert run(["remaps", "0", "--count", "1"]) == 0
+    assert "src_port=any" in capsys.readouterr().out
+
+
 def test_tseg1_encodable_range():
     from canbridge4 import PortConfig
     from canbridge4.constants import BaudMode

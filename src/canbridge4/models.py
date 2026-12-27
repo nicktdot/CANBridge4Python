@@ -120,10 +120,13 @@ class FilterRule:
 
     def validate(self) -> None:
         _check_id_width(self.id, self.id_type)
+        FrameType(self.frame_type)   # reject raw ints outside the enum
         if not 0 <= self.pass_count <= 15:
             raise ValueError(
                 f"pass_count {self.pass_count} outside 0..15 (byte 7 is a "
                 "x0x10 nibble; wider encodings are unverified)")
+        # pass_count ID-span semantics are unconfirmed (every capture used
+        # count 1) — no id+pass_count range bound until a multi-ID capture
 
     def pack(self) -> bytes:
         self.validate()
@@ -168,15 +171,28 @@ class RemapRule:
     src_id: int = 0
     des_id: int = 0
     count: int = 1
-    src_port: int = 0                  # 0-based source port; wire = (src_port+1)
+    # 0-based source port; wire = (src_port+1) x0x10. -1 = "unset/any"
+    # (wire 0x00, a documented stored state) — readable but not writable.
+    src_port: int = 0
 
     def validate(self) -> None:
         _check_id_width(self.src_id, self.src_id_type)
         _check_id_width(self.des_id, self.des_id_type)
+        FrameType(self.src_frame)    # reject raw ints outside the enums
+        DesFrame(self.des_frame)
         if not 0 <= self.src_port <= 3:
             raise ValueError(f"src_port {self.src_port} outside 0..3")
         if self.count < 1:
             raise ValueError(f"count must be >= 1, got {self.count}")
+        # the range is [start, start+count-1]; the vendor GUI derives count
+        # from an end ID within the ID width, so an overflowing range is not
+        # a legitimate config — reject it client-side
+        src_limit = 0x7FF if IdType(self.src_id_type) == IdType.STANDARD else 0x1FFFFFFF
+        des_limit = 0x7FF if IdType(self.des_id_type) == IdType.STANDARD else 0x1FFFFFFF
+        if self.src_id + self.count - 1 > src_limit:
+            raise ValueError("source remap range exceeds the ID width")
+        if self.des_id + self.count - 1 > des_limit:
+            raise ValueError("destination remap range exceeds the ID width")
 
     def pack(self) -> bytes:
         self.validate()
@@ -200,6 +216,11 @@ class RemapRule:
         if not any(blob) or all(b == 0xFF for b in blob):
             return cls(valid=False)
         try:
+            raw_port = decode_scalar(blob[17])
+            if raw_port > 4:
+                raise ValueError(
+                    f"remap src_port wire byte 0x{blob[17]:02X} outside "
+                    "0x00..0x40")
             return cls(
                 valid=bool(decode_scalar(blob[0])),
                 src_id_type=IdType(decode_scalar(blob[1])),
@@ -209,7 +230,8 @@ class RemapRule:
                 src_id=decode_u32(blob[5:9]),
                 des_id=decode_u32(blob[9:13]),
                 count=decode_u32(blob[13:17]),
-                src_port=decode_scalar(blob[17]) - 1,
+                # wire 0x00 -> -1 sentinel ("unset/any"), a real stored state
+                src_port=raw_port - 1,
             )
         except ValueError:
             # a DISABLED rule (valid nibble 0) can still carry stored fields:

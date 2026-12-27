@@ -147,8 +147,9 @@ def cmd_set_filter(br, args):
 def cmd_remaps(br, args):
     for i, r in enumerate(br.read_remaps(args.channel, args.count)):
         if r.valid:
+            src = "any" if r.src_port < 0 else f"CAN{r.src_port}"
             print(f"[{i}] src={r.src_id_type.name} 0x{r.src_id:X} -> "
-                  f"0x{r.des_id:X} count={r.count} src_port=CAN{r.src_port} "
+                  f"0x{r.des_id:X} count={r.count} src_port={src} "
                   f"des_frame={r.des_frame.name}")
 
 
