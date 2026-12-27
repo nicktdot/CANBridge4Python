@@ -25,9 +25,9 @@ def _own_metadata_version():
         dist = distribution("canbridge4")
     except PackageNotFoundError:
         return None
-    root = os.path.realpath(str(dist.locate_file("")))
-    pkg = os.path.realpath(os.path.dirname(canbridge4.__file__))
-    return dist.version if pkg.startswith(root + os.sep) else None
+    root = str(dist.locate_file(""))
+    pkg = os.path.dirname(canbridge4.__file__)
+    return dist.version if canbridge4._path_belongs(pkg, root) else None
 
 
 def test_version_agrees_with_source_of_truth():
@@ -42,3 +42,41 @@ def test_version_agrees_with_source_of_truth():
 def test_version_is_pep440_ish():
     parts = canbridge4.__version__.split(".")
     assert len(parts) >= 2 and all(p.isdigit() for p in parts[:3])
+
+
+def test_path_belongs_case_and_drive_root(monkeypatch):
+    # issue #42: Windows case differences and a drive-root trailing
+    # separator must not break the distribution-ownership check. Simulate
+    # Windows case folding with ntpath.normcase (no-op difference on POSIX).
+    import ntpath
+    from pathlib import PureWindowsPath
+    monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+    monkeypatch.setattr(canbridge4, "_Path", PureWindowsPath)
+    assert canbridge4._path_belongs("C:\\Site-Packages\\canbridge4",
+                                    "C:\\SITE-PACKAGES\\")
+    assert canbridge4._path_belongs("C:\\Site-Packages\\canbridge4",
+                                    "C:\\site-packages")
+    assert not canbridge4._path_belongs("C:\\other\\canbridge4",
+                                        "C:\\site-packages")
+
+
+def test_trailing_separator_root_matches(monkeypatch):
+    # issue #42: startswith(root + sep) never matched a root already ending
+    # in a separator; the real import path must tolerate it
+    import importlib
+    import importlib.metadata as md
+    real_root = os.path.dirname(os.path.dirname(canbridge4.__file__))
+
+    class FakeDist:
+        version = "9.9.9"
+
+        def locate_file(self, p):
+            return real_root + os.sep
+
+    monkeypatch.setattr(md, "distribution", lambda name: FakeDist())
+    importlib.reload(canbridge4)
+    try:
+        assert canbridge4.__version__ == "9.9.9"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(canbridge4)

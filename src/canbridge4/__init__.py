@@ -9,6 +9,7 @@ hardware.
 import os as _os
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import distribution as _distribution
+from pathlib import Path as _Path
 
 from .codec import (decode_u32, encode_u32, decode_scalar, encode_scalar,
                     build_read, build_write, parse_response)
@@ -24,11 +25,19 @@ from .transport import SerialTransport, TransportError
 # the other install's version. The fallback literal must stay in sync with
 # pyproject on release; tests/test_version.py pins the agreement.
 _FALLBACK_VERSION = "0.1.0"
+
+
+def _path_belongs(pkg_root: str, dist_root: str) -> bool:
+    # normcase folds Windows case/separators (realpath alone does NOT);
+    # is_relative_to avoids the drive-root double-separator startswith bug
+    pkg = _Path(_os.path.normcase(_os.path.realpath(pkg_root)))
+    root = _Path(_os.path.normcase(_os.path.realpath(dist_root)))
+    return pkg.is_relative_to(root)
+
+
 try:
     _dist = _distribution("canbridge4")
-    _dist_root = _os.path.realpath(str(_dist.locate_file("")))
-    _pkg_root = _os.path.realpath(_os.path.dirname(__file__))
-    if _pkg_root.startswith(_dist_root + _os.sep):
+    if _path_belongs(_os.path.dirname(__file__), str(_dist.locate_file(""))):
         __version__ = _dist.version
     else:
         __version__ = _FALLBACK_VERSION
