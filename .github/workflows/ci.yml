@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e .[dev]
+      - name: Test
+        run: pytest -q
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: pip install ruff==0.17.0
+      - name: Lint
+        run: ruff check .
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install audit tools
+        run: pip install pip-audit pip-tools
+      - name: Resolve project dependency closure
+        # Audit ONLY the project's resolved deps (runtime + dev), not the
+        # runner environment's own pip/setuptools/toolcache packages.
+        # pip-compile emits the root project as a file:// direct reference;
+        # drop it — the audit targets the published dependency set.
+        run: |
+          pip-compile --quiet --extra dev --output-file /tmp/reqs-all.txt pyproject.toml
+          grep -v ' @ file://' /tmp/reqs-all.txt > /tmp/reqs-deps.txt
+      - name: Dependency audit (project deps only)
+        run: pip-audit --no-deps -r /tmp/reqs-deps.txt

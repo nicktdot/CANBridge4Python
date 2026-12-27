@@ -180,8 +180,8 @@ def test_ports_expert_shows_timing_not_stale_fields(rig, capsys):
                 "--tseg1", "5", "--tseg2", "2", "--sjw", "1"]) == 0
     capsys.readouterr()
     assert run(["ports"]) == 0
-    line = [l for l in capsys.readouterr().out.splitlines()
-            if l.startswith("CAN0:")][0]
+    line = [ln for ln in capsys.readouterr().out.splitlines()
+            if ln.startswith("CAN0:")][0]
     assert "mode=EXPERT" in line
     assert "brp=9 tseg1=5 tseg2=2 sjw=1" in line
     assert "rate=1000000" in line          # 72M / (9 * 8)

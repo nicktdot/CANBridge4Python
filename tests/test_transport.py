@@ -3,7 +3,6 @@ import os
 
 import pytest
 
-from canbridge4.codec import build_read
 from canbridge4.transport import SerialTransport, TransportError
 
 

@@ -1,7 +1,7 @@
 """Validation guards — invalid inputs raise ValueError before any write."""
 import pytest
 
-from canbridge4 import (CANBridge4, FilterRule, FrameType, IdType, PortConfig,
+from canbridge4 import (CANBridge4, FilterRule, IdType, PortConfig,
                         RemapRule)
 from canbridge4.transport import SerialTransport
 from simulator import SimCANBridge4
