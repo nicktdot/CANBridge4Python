@@ -41,7 +41,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install
-        run: pip install -e .[dev] pip-audit
-      - name: Dependency audit
-        run: pip-audit
+      - name: Install audit tools
+        run: pip install pip-audit pip-tools
+      - name: Resolve project dependency closure
+        # Audit ONLY the project's resolved deps (runtime + dev), not the
+        # runner environment's own pip/setuptools/toolcache packages.
+        # pip-compile emits the root project as a file:// direct reference;
+        # drop it — the audit targets the published dependency set.
+        run: |
+          pip-compile --quiet --extra dev --output-file /tmp/reqs-all.txt pyproject.toml
+          grep -v ' @ file://' /tmp/reqs-all.txt > /tmp/reqs-deps.txt
+      - name: Dependency audit (project deps only)
+        run: pip-audit --no-deps -r /tmp/reqs-deps.txt
