@@ -12,13 +12,22 @@ class DeviceError(RuntimeError):
     pass
 
 
+def _require_int(name: str, value) -> int:
+    # bool is an int subclass — True/False must not pass as port/index/count
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} must be an int, got {value!r}")
+    return value
+
+
 def _check_port(port: int) -> None:
-    if not isinstance(port, int) or not 0 <= port <= 3:
+    _require_int("port", port)
+    if not 0 <= port <= 3:
         raise ValueError(f"port must be 0..3, got {port!r}")
 
 
 def _check_idx(idx: int) -> None:
-    if not isinstance(idx, int) or not 0 <= idx < MAX_RULES:
+    _require_int("rule index", idx)
+    if not 0 <= idx < MAX_RULES:
         raise ValueError(f"rule index must be 0..{MAX_RULES - 1}, got {idx!r}")
 
 
@@ -110,6 +119,7 @@ class CANBridge4:
 
     def read_filters(self, port: int, count: int = MAX_RULES) -> list[FilterRule]:
         _check_port(port)
+        _require_int("count", count)
         if not 1 <= count <= MAX_RULES:
             raise ValueError(f"count must be 1..{MAX_RULES}, got {count!r}")
         return [self.read_filter(port, i) for i in range(count)]
@@ -137,6 +147,7 @@ class CANBridge4:
 
     def read_remaps(self, port: int, count: int = MAX_RULES) -> list[RemapRule]:
         _check_port(port)
+        _require_int("count", count)
         if not 1 <= count <= MAX_RULES:
             raise ValueError(f"count must be 1..{MAX_RULES}, got {count!r}")
         return [self.read_remap(port, i) for i in range(count)]

@@ -157,6 +157,15 @@ def test_expert_flags_require_expert_mode(rig, capsys):
     assert "require expert mode" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf", "abc"])
+def test_bad_timeout_rejected_at_argparse(bad, capsys):
+    # issue #40: usage error before the port is ever opened
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--port", "/dev/null", "--timeout", bad, "info"])
+    assert e.value.code == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
 def test_tseg1_encodable_range():
     from canbridge4 import PortConfig
     from canbridge4.constants import BaudMode

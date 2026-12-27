@@ -169,6 +169,29 @@ def test_discard_bounded_on_streaming_peer(monkeypatch):
         t.read_reg(1, 1)
 
 
+@pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), True, "1"])
+def test_invalid_timeout_refused(bad):
+    # issue #40: <=0/NaN time out instantly, inf hangs — reject at construction
+    with pytest.raises(ValueError):
+        SerialTransport(FakePort([]), timeout=bad)
+
+
+@pytest.mark.parametrize("bad", [0, float("nan"), float("inf")])
+def test_open_rejects_bad_timeout_before_opening_port(bad, monkeypatch):
+    # Bugbot on #46: a post-open rejection would leak the handle + lock
+    import serial
+    opened = []
+
+    class FakeSerial:
+        def __init__(self, *a, **kw):
+            opened.append(a)
+
+    monkeypatch.setattr(serial, "Serial", FakeSerial)
+    with pytest.raises(ValueError):
+        SerialTransport.open("/dev/null", timeout=bad)
+    assert opened == []
+
+
 def test_open_requests_exclusive_access(monkeypatch):
     # issue #36: the pyserial open must request exclusive mode
     import serial

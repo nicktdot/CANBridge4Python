@@ -1,6 +1,7 @@
 """Serial transport for the CAN Bridge 4 USB-CDC config port."""
 from __future__ import annotations
 
+import math
 import time
 
 from .codec import (Response, build_read, build_write, echo_token,
@@ -18,6 +19,13 @@ class TransportError(RuntimeError):
 MAX_BUF_BYTES = 8192
 
 
+def _check_timeout(timeout) -> None:
+    # <=0 or NaN times out instantly; inf hangs forever — reject both
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError(f"timeout must be a finite number > 0, got {timeout!r}")
+
+
 class SerialTransport:
     """Line-framed request/response over a pyserial port (or any read/write
     file-like object, which lets the offline simulator stand in for hardware).
@@ -28,12 +36,16 @@ class SerialTransport:
     """
 
     def __init__(self, port, timeout: float = 1.0):
+        _check_timeout(timeout)
         self._serial = port
         self._timeout = timeout
         self._buf = b""
 
     @classmethod
     def open(cls, device: str, timeout: float = 1.0) -> "SerialTransport":
+        # validate BEFORE opening: pyserial accepts 0/None/nan/inf, and a
+        # post-open rejection would leak the handle and the exclusive lock
+        _check_timeout(timeout)
         import serial  # pyserial, imported lazily so the codec works without it
         # exclusive=True: POSIX takes flock(LOCK_EX|LOCK_NB) so a second
         # exclusive opener fails fast instead of interleaving frames; the

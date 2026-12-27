@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 
 from . import __version__
@@ -44,6 +45,18 @@ def _parse_channel(s: str) -> int:
             f"channel must be an integer 0..3, got {s!r}") from None
     if not 0 <= v <= 3:
         raise argparse.ArgumentTypeError(f"channel must be 0..3, got {s!r}")
+    return v
+
+
+def _parse_timeout(s: str) -> float:
+    try:
+        v = float(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"timeout must be a number > 0, got {s!r}") from None
+    if not math.isfinite(v) or v <= 0:
+        raise argparse.ArgumentTypeError(
+            f"timeout must be finite and > 0, got {s!r}")
     return v
 
 
@@ -172,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
                                 description="Configure and diagnose a CAN Bridge 4.")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("--port", required=True, help="serial device, e.g. /dev/ttyACM0")
-    p.add_argument("--timeout", type=float, default=1.0)
+    p.add_argument("--timeout", type=_parse_timeout, default=1.0)
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("info", help="show device identity").set_defaults(fn=cmd_info)

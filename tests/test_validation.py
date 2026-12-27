@@ -97,6 +97,42 @@ def test_refused_write_never_touches_transport():
     assert sim.writes == []
 
 
+@pytest.mark.parametrize("bad", [True, False, 1.0, "0", None])
+def test_bool_and_non_int_port_refused(bad):
+    # issue #40: bool is an int subclass — True must not pass as port 1
+    br, sim = make_bridge()
+    for fn in (lambda: br.read_port(bad),
+               lambda: br.read_filter(bad, 0),
+               lambda: br.read_remap(bad, 0),
+               lambda: br.write_filter(bad, 0, FilterRule()),
+               lambda: br.write_remap(bad, 0, RemapRule()),
+               lambda: br.clear_filter(bad, 0),
+               lambda: br.clear_remap(bad, 0)):
+        with pytest.raises(ValueError):
+            fn()
+    assert sim.writes == []
+
+
+@pytest.mark.parametrize("bad", [True, False, 0.0, "0"])
+def test_bool_and_non_int_index_refused(bad):
+    br, sim = make_bridge()
+    for fn in (lambda: br.read_filter(0, bad),
+               lambda: br.write_remap(0, bad, RemapRule())):
+        with pytest.raises(ValueError):
+            fn()
+    assert sim.writes == []
+
+
+@pytest.mark.parametrize("bad", [5.5, True, False, "5"])
+def test_non_int_count_refused_cleanly(bad):
+    # issue #40: a float count passed the range check then died in range()
+    br, _ = make_bridge()
+    with pytest.raises(ValueError):
+        br.read_filters(0, bad)
+    with pytest.raises(ValueError):
+        br.read_remaps(0, bad)
+
+
 def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
     # Bugbot round 2: models accept raw ints for id_type; the width guard
     # must still raise ValueError (not AttributeError on .name)

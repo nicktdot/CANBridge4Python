@@ -86,6 +86,18 @@ def test_split_frames():
     assert rem == b"\npar"
 
 
+def test_build_frames_reject_out_of_range_reg_sub():
+    # issue #40: negatives emit malformed frames; >0xFFFF truncates the echo
+    import pytest
+    for reg, sub in [(-1, 1), (2, -1), (0x10000, 1), (2, 0x10000),
+                     (True, 1), (2, False), (1.5, 1)]:
+        with pytest.raises(ValueError):
+            build_read(reg, sub)
+        with pytest.raises(ValueError):
+            build_write(reg, sub, b"\x10")
+    assert build_read(0xFFFF, 0xFFFF) == b">R,ffff,ffff;"
+
+
 def test_parse_malformed_hex_returns_none():
     # issue #35: non-hex and odd-length blobs must not leak ValueError
     assert parse_response("<R,1000,1000,ZZ;") is None
