@@ -133,6 +133,34 @@ def test_non_int_count_refused_cleanly(bad):
         br.read_remaps(0, bad)
 
 
+def test_u16_scalar_bounds():
+    # issue #27: >0xFFFF silently truncated to 0000 before the fix
+    from canbridge4.codec import encode_u16_scalar
+    assert encode_u16_scalar(0xFFFF) == b"\xff\xff"
+    for bad in (0x10000, -1, True, 1.5):
+        with pytest.raises(ValueError):
+            encode_u16_scalar(bad)
+
+
+def test_port_pack_validates():
+    # issue #27: pack() must not serialize invalid configs for direct callers
+    with pytest.raises(ValueError):
+        PortConfig(port=0, baud=1).pack()
+    with pytest.raises(ValueError):
+        PortConfig(port=0, baud_mode=7).pack()
+    with pytest.raises(ValueError):
+        PortConfig(port=0, busoff_ms=0x10000).pack()
+    PortConfig(port=0, busoff_ms=0xFFFF).pack()      # boundary ok
+
+
+def test_expert_mode_skips_stale_busoff_validation():
+    from canbridge4.constants import BaudMode
+    # in EXPERT bytes 4-5 hold BRP; a stale busoff_ms must not block packing
+    cfg = PortConfig(port=0, baud_mode=BaudMode.EXPERT, brp=9, tseg1=13,
+                     tseg2=2, sjw=1, busoff_ms=99999)
+    cfg.pack()
+
+
 def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
     # Bugbot round 2: models accept raw ints for id_type; the width guard
     # must still raise ValueError (not AttributeError on .name)

@@ -47,6 +47,7 @@ class PortConfig:
         return raw
 
     def pack(self) -> bytes:
+        self.validate()
         b = bytearray(PORT_RECORD_LEN)
         b[0] = encode_scalar(int(self.baud_mode))
         b[1] = encode_scalar(self.tseg1)
@@ -83,10 +84,16 @@ class PortConfig:
         )
 
     def validate(self) -> None:
+        BaudMode(self.baud_mode)   # reject unknown mode values (raw ints too)
         if not BAUD_MIN <= self.baud <= BAUD_MAX:
             raise ValueError(f"baud {self.baud} outside {BAUD_MIN}..{BAUD_MAX}")
         if not 0 <= self.port <= 3:
             raise ValueError("port must be 0..3")
+        # bytes 4-5 are mode-multiplexed: validate busoff_ms only in PRESET;
+        # in EXPERT they hold BRP and busoff_ms is stale by design
+        if self.baud_mode != BaudMode.EXPERT and not 0 <= self.busoff_ms <= 0xFFFF:
+            raise ValueError(
+                f"busoff_ms {self.busoff_ms} outside 0..0xFFFF (preset mode)")
         for q in self.forward_to:
             if not 0 <= q <= 3:
                 raise ValueError(f"forward_to port {q} outside 0..3")
