@@ -47,10 +47,15 @@ def test_version_is_pep440_ish():
 def test_path_belongs_case_and_drive_root(monkeypatch):
     # issue #42: Windows case differences and a drive-root trailing
     # separator must not break the distribution-ownership check. Simulate
-    # Windows case folding with ntpath.normcase (no-op difference on POSIX).
+    # Windows semantics with ntpath.normcase + PureWindowsPath, and pin
+    # realpath to identity: on POSIX it would prefix the cwd, embedding a
+    # second "c:" component that pathlib < 3.12 parses differently (CI
+    # 3.10/3.11 failure). Clean synthetic paths parse identically on all
+    # supported versions.
     import ntpath
     from pathlib import PureWindowsPath
     monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+    monkeypatch.setattr(os.path, "realpath", lambda p: p)
     monkeypatch.setattr(canbridge4, "_Path", PureWindowsPath)
     assert canbridge4._path_belongs("C:\\Site-Packages\\canbridge4",
                                     "C:\\SITE-PACKAGES\\")
