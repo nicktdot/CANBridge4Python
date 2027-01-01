@@ -23,6 +23,19 @@ def test_scalar():
     assert encode_scalar(7) == 0x70
     assert decode_scalar(0x10) == 1
     assert decode_scalar(0xF0) == 15
+    # issue #8, live capture 2027-01-01: scalars are nibble-swapped bytes;
+    # TSEG1=16 packs 0x01 (<<4 would overflow). <=15 behavior unchanged.
+    assert encode_scalar(16) == 0x01
+    assert decode_scalar(0x01) == 16
+    assert encode_scalar(13) == 0xD0
+    for v in range(256):
+        assert decode_scalar(encode_scalar(v)) == v
+    for v in range(16):
+        assert encode_scalar(v) == v << 4
+    import pytest
+    for bad in (-1, 256, True, 1.5):
+        with pytest.raises(ValueError):
+            encode_scalar(bad)
 
 
 def test_u16_scalar_encodings_agree_to_15():

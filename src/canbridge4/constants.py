@@ -84,9 +84,8 @@ PORT_TERMINATION = 16            # b16 120 ohm termination x0x10
 
 # --- expert bit-time limits ------------------------------------------------
 BRP_RANGE = (1, 1024)
-# The vendor GUI offers TSEG1 up to 16, but the wire byte is tseg1<<4, so 16
-# cannot be encoded. Enforce the encodable range until a capture proves how
-# (or whether) the firmware accepts 16 — see issue #8.
-TSEG1_RANGE = (2, 15)
+# Live-verified 2027-01-01 (issue #8): TSEG1=16 packs as ns_byte(16)=0x01 and
+# the firmware accepts it — the full vendor GUI range is encodable.
+TSEG1_RANGE = (2, 16)
 TSEG2_RANGE = (1, 8)
 SJW_RANGE = (1, 4)
