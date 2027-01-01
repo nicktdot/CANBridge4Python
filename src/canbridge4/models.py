@@ -128,10 +128,15 @@ class FilterRule:
         FrameType(self.frame_type)   # reject raw ints outside the enum
         if not 0 <= self.pass_count <= 15:
             raise ValueError(
-                f"pass_count {self.pass_count} outside 0..15 (byte 7 is a "
-                "x0x10 nibble; wider encodings are unverified)")
-        # pass_count ID-span semantics are unconfirmed (every capture used
-        # count 1) — no id+pass_count range bound until a multi-ID capture
+                f"pass_count {self.pass_count} outside 0..15 (byte 7 is an "
+                "ns scalar; wider encodings are unverified)")
+        # pass_count IS the ID span (live-verified 2027-01-01, issues #9/#28:
+        # GUI start/end 0x321..0x325 wrote byte7=5). The consecutive-ID range
+        # must fit the ID width — the vendor GUI derives the count from an
+        # end ID within the width, so overflow is never a legitimate config.
+        limit = 0x7FF if IdType(self.id_type) == IdType.STANDARD else 0x1FFFFFFF
+        if self.id + self.pass_count - 1 > limit:
+            raise ValueError("filter ID span exceeds the ID width")
 
     def pack(self) -> bytes:
         self.validate()
