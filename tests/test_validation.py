@@ -1,8 +1,8 @@
 """Validation guards — invalid inputs raise ValueError before any write."""
 import pytest
 
-from canbridge4 import (CANBridge4, FilterRule, IdType, PortConfig,
-                        RemapRule)
+from canbridge4 import (CANBridge4, FilterRule, FrameType, IdType,
+                        PortConfig, RemapRule)
 from canbridge4.transport import SerialTransport
 from simulator import SimCANBridge4
 
@@ -216,6 +216,21 @@ def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
     FilterRule(id_type=0, id=0x7FF).pack()      # raw STANDARD boundary ok
     with pytest.raises(ValueError):
         FilterRule(id_type=7, id=0x100).pack()  # invalid type value
+
+
+def test_filter_pass_count_is_id_span():
+    # issues #9/#28, live capture 2027-01-01: GUI start 0x321 end 0x325
+    # wrote byte7=0x50 (=5) — pass_count is the consecutive-ID span.
+    f = FilterRule(id=0x321, id_type=IdType.STANDARD,
+                   frame_type=FrameType.DATA, pass_count=5)
+    assert f.pack().hex(" ") == "10 00 10 12 30 00 00 50 00 00 00"
+    assert FilterRule.unpack(f.pack()).pass_count == 5
+    FilterRule(id=0x7FF, id_type=IdType.STANDARD, pass_count=1).pack()
+    with pytest.raises(ValueError, match="span"):
+        FilterRule(id=0x7FF, id_type=IdType.STANDARD, pass_count=2).pack()
+    FilterRule(id=0x1FFFFFFF, pass_count=1).pack()      # extended boundary
+    with pytest.raises(ValueError, match="span"):
+        FilterRule(id=0x1FFFFFFF, pass_count=2).pack()
 
 
 def test_port_record_matches_live_captures():
