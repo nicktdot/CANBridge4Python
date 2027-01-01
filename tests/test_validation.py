@@ -182,8 +182,11 @@ def test_frame_type_enums_validated():
     # issue #28: raw ints outside the enums must not pack invalid wire bytes
     with pytest.raises(ValueError):
         FilterRule(frame_type=9).pack()
+    # src_frame=0 is the captured vendor remap-page default (2027-01-01) —
+    # legal; other out-of-enum values still rejected
+    RemapRule(src_frame=0).pack()
     with pytest.raises(ValueError):
-        RemapRule(src_frame=0).pack()
+        RemapRule(src_frame=9).pack()
     with pytest.raises(ValueError):
         RemapRule(des_frame=9).pack()
 
@@ -216,6 +219,32 @@ def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
     FilterRule(id_type=0, id=0x7FF).pack()      # raw STANDARD boundary ok
     with pytest.raises(ValueError):
         FilterRule(id_type=7, id=0x100).pack()  # invalid type value
+
+
+def test_can3_remap_live_verified():
+    # issues #4/#25, live capture 2027-01-01: CAN3 remap writes use reg 0xB
+    # sub N (add/edit/clear read-back verified); no export collision exists.
+    from canbridge4.constants import REG_REMAP
+    from canbridge4.transport import SerialTransport
+    from simulator import SimCANBridge4
+    r = RemapRule(src_id=0x7A1, des_id=0x7B1, count=1, src_port=0,
+                  src_id_type=IdType.STANDARD, des_id_type=IdType.STANDARD,
+                  src_frame=0)
+    assert r.pack().hex(" ") == (
+        "10 00 00 00 20 1a 70 00 00 1b 70 00 00 10 00 00 00 10")
+    sim = SimCANBridge4()
+    br = CANBridge4(SerialTransport(sim, timeout=0.5))
+    br.connect()
+    br.write_remap(3, 0, r)                     # no guard — live-verified
+    assert sim.regs[(REG_REMAP[3], 1)] == r.pack()
+    back = br.read_remap(3, 0)
+    assert (back.src_id, back.des_id, back.count, back.src_port) == (
+        0x7A1, 0x7B1, 1, 0)
+    r.count = 2
+    br.write_remap(3, 0, r)                     # in-place overwrite
+    assert br.read_remap(3, 0).count == 2
+    br.clear_remap(3, 0)                        # explicit zero clear
+    assert sim.regs[(REG_REMAP[3], 1)] == bytes(18)
 
 
 def test_filter_pass_count_is_id_span():

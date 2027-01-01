@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from .codec import (decode_scalar, decode_u16_scalar, decode_u32,
                     encode_scalar, encode_u16_scalar, encode_u32)
 from .constants import (BAUD_MAX, BAUD_MIN, FILTER_RULE_LEN, MIRROR_LEN,
-                        PORT_RECORD_LEN, REMAP_RULE_LEN, BaudMode, DesFrame,
-                        FrameType, IdType)
+                        PORT_BRP, PORT_BUSOFF_MS, PORT_RECORD_LEN,
+                        REMAP_RULE_LEN, BaudMode, DesFrame, FrameType, IdType)
 
 
 def _check_id_width(id_value: int, id_type: IdType) -> None:
@@ -55,10 +55,10 @@ class PortConfig:
             b[1] = encode_scalar(self.tseg1)
             b[2] = encode_scalar(self.tseg2)
             b[3] = encode_scalar(self.sjw)
-            b[4:6] = encode_u16_scalar(self.brp)
+            b[PORT_BRP:PORT_BRP + 2] = encode_u16_scalar(self.brp)
         # preset: b1..5 stay zero (the vendor GUI zeroes them on Apply)
         b[6:10] = encode_u32(self.baud)
-        b[10:12] = encode_u16_scalar(self.busoff_ms)
+        b[PORT_BUSOFF_MS:PORT_BUSOFF_MS + 2] = encode_u16_scalar(self.busoff_ms)
         b[14] = encode_scalar(self.routing_raw())
         b[15] = encode_scalar(int(self.remote_filter))
         b[16] = encode_scalar(int(self.termination))
@@ -83,8 +83,8 @@ class PortConfig:
             forward_to=forward,
             termination=bool(decode_scalar(blob[16])),
             remote_filter=bool(decode_scalar(blob[15])),
-            busoff_ms=decode_u16_scalar(blob[10:12]),
-            brp=decode_u16_scalar(blob[4:6]) if expert else d.brp,
+            busoff_ms=decode_u16_scalar(blob[PORT_BUSOFF_MS:PORT_BUSOFF_MS + 2]),
+            brp=decode_u16_scalar(blob[PORT_BRP:PORT_BRP + 2]) if expert else d.brp,
             tseg1=decode_scalar(blob[1]) if expert else d.tseg1,
             tseg2=decode_scalar(blob[2]) if expert else d.tseg2,
             sjw=decode_scalar(blob[3]) if expert else d.sjw,
@@ -175,7 +175,10 @@ class FilterRule:
 class RemapRule:
     valid: bool = True
     src_id_type: IdType = IdType.EXTENDED
-    src_frame: FrameType = FrameType.DATA
+    # 0 = the vendor remap page's default (live-captured 2027-01-01: the
+    # page has no frame selector and writes b2=0x00); semantics unconfirmed,
+    # preserved as-is. Nonzero values must be valid FrameType members.
+    src_frame: int = 0
     des_id_type: IdType = IdType.EXTENDED
     des_frame: DesFrame = DesFrame.REMAINS_UNCHANGED
     src_id: int = 0
@@ -188,7 +191,8 @@ class RemapRule:
     def validate(self) -> None:
         _check_id_width(self.src_id, self.src_id_type)
         _check_id_width(self.des_id, self.des_id_type)
-        FrameType(self.src_frame)    # reject raw ints outside the enums
+        if self.src_frame != 0:      # 0 = vendor remap-page default (captured)
+            FrameType(self.src_frame)
         DesFrame(self.des_frame)
         if not 0 <= self.src_port <= 3:
             raise ValueError(f"src_port {self.src_port} outside 0..3")
@@ -231,10 +235,11 @@ class RemapRule:
                 raise ValueError(
                     f"remap src_port wire byte 0x{blob[17]:02X} outside "
                     "0x00..0x40")
+            sf = decode_scalar(blob[2])
             return cls(
                 valid=bool(decode_scalar(blob[0])),
                 src_id_type=IdType(decode_scalar(blob[1])),
-                src_frame=FrameType(decode_scalar(blob[2])),
+                src_frame=FrameType(sf) if sf else 0,   # 0 = vendor default
                 des_id_type=IdType(decode_scalar(blob[3])),
                 des_frame=DesFrame(decode_scalar(blob[4])),
                 src_id=decode_u32(blob[5:9]),
