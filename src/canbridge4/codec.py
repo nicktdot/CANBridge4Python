@@ -5,8 +5,10 @@ Two encodings are used throughout:
 * **ns (nibble-swap) integers** — multi-byte numbers (IDs, counts, baud) are
   stored little-endian with each byte's nibbles swapped. ``encode_u32`` /
   ``decode_u32`` implement this.
-* **x0x10 scalars** — small scalar fields (flags, types, termination, ...) are
-  stored as ``value << 4`` in a single byte.
+* **ns scalars** — small scalar fields (flags, types, termination, TSEG1, ...)
+  are stored as a single nibble-swapped byte (``ns_byte(value)``). Identical to
+  ``value << 4`` for 0..15; live capture 2027-01-01 proved TSEG1=16 packs as
+  ``0x01`` (issue #8), so the swap — not the shift — is the true encoding.
 
 Request/response framing is plain ASCII, ``;``-terminated, no address prefix:
 
@@ -49,14 +51,18 @@ def decode_u32(data: bytes) -> int:
 
 
 def encode_scalar(value: int) -> int:
-    """Encode a small scalar as a single x0x10 byte."""
-    if not 0 <= value <= 0x0F:
-        raise ValueError(f"scalar out of range: {value}")
-    return value << 4
+    """Encode a small scalar as a nibble-swapped byte (self-inverse).
+
+    Live-verified 2027-01-01 (issue #8): TSEG1=16 -> 0x01. For 0..15 this
+    equals value<<4, so all earlier captures are unchanged.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFF:
+        raise ValueError(f"scalar out of range: {value!r}")
+    return ns_byte(value)
 
 
 def decode_scalar(byte: int) -> int:
-    return (byte >> 4) & 0x0F
+    return ns_byte(byte)
 
 
 def encode_u16_scalar(value: int) -> bytes:

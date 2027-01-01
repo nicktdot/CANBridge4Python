@@ -216,11 +216,18 @@ def test_remaps_unset_src_port_shows_any(rig, capsys):
 
 
 def test_tseg1_encodable_range():
+    # issue #8 settled by live capture 2027-01-01: TSEG1=16 packs ns_byte(16)
+    # = 0x01 and the firmware accepts it — the full GUI range 2..16 is valid.
     from canbridge4 import PortConfig
     from canbridge4.constants import BaudMode
     cfg = PortConfig(port=0, baud_mode=BaudMode.EXPERT, brp=9, tseg1=15)
-    cfg.validate()                       # 15 encodable
+    cfg.validate()
     cfg.pack()
     cfg.tseg1 = 16
+    cfg.validate()
+    blob = cfg.pack()
+    assert blob[1] == 0x01               # captured P3 byte
+    assert PortConfig.unpack(0, blob).tseg1 == 16
+    cfg.tseg1 = 17
     with pytest.raises(ValueError):
-        cfg.validate()                   # GUI offers 16; wire cannot hold it
+        cfg.validate()                   # beyond the vendor GUI range

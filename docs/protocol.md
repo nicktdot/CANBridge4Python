@@ -37,7 +37,10 @@ version field.
 - **ns integers** (IDs, counts, baud): little-endian, each byte's nibbles
   swapped. `encode_u32(v) = bytes(swap_nibbles(b) for b in v.to_bytes(4,'little'))`.
   Example: `500000 → 02 1A 70 00`, `0xA101 → 10 1A 00 00`.
-- **×0x10 scalars** (flags, types, termination, …): `value << 4` in one byte.
+- **ns scalars** (flags, types, termination, TSEG1, …): one nibble-swapped
+  byte, `ns_byte(value)` — identical to `value << 4` for 0..15. Live capture
+  2027-01-01 proved TSEG1=16 packs `0x01` (issue #8), so the swap is the true
+  encoding; `ns_byte` is self-inverse (decode = same op).
 
 ## Register map
 
