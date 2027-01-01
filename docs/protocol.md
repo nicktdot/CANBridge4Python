@@ -59,11 +59,12 @@ version field.
 | Offset | Field |
 |---|---|
 | b0 | baud mode ×0x10 (0 = preset/manual, 1 = expert) |
-| b1 | expert TSEG1 ×0x10 |
-| b2 | expert TSEG2 ×0x10 |
-| b3 | expert SJW ×0x10 |
-| b4..5 | u16 LE nibble-swapped: Bus-Off recovery ms (preset) **or** BRP (expert). Agrees with ×0x10 for 0..15; **>15 unverified** pending a capture (issue #3) |
-| b6..9 | baud in bps, u32 LE ns |
+| b1 | expert TSEG1, ns scalar (16 → 0x01, live-verified; issue #8) |
+| b2 | expert TSEG2, ns scalar |
+| b3 | expert SJW, ns scalar |
+| b4..5 | u16 LE ns: **BRP (expert only; zero in preset)**. Live-verified >15: BRP 18 → `21 00` (issue #3) |
+| b6..9 | baud in bps, u32 LE ns (stale in expert mode) |
+| b10..11 | u16 LE ns: **Bus-Off recovery ms, BOTH modes** (live-verified: 100 → `46 00`; issue #61 supersedes the old b4-5 mapping) |
 | b14 | routing/enable bitmask ×0x10 |
 | b15 | remote-frame filter ×0x10 |
 | b16 | 120 Ω termination ×0x10 |

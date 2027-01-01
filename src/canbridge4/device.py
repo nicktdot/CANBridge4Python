@@ -110,8 +110,9 @@ class CANBridge4:
         _check_port(cfg.port)
         cfg.validate()
         # Blob-level read-modify-write: overlay only the modeled bytes and
-        # preserve everything else (10..13, 17..19 are undocumented — every
+        # preserve everything else (12..13, 17..19 are undocumented — every
         # capture holds zeros there, but zeroing them on write is unproven).
+        # b10..11 = busoff_ms, live-captured 2027-01-01 (issue #61).
         modeled = cfg.pack()
         cur = self._t.read_reg(REG_PORT, cfg.port + 1)
         if len(cur) != PORT_RECORD_LEN:
@@ -119,6 +120,7 @@ class CANBridge4:
                 f"port {cfg.port} record length {len(cur)} != {PORT_RECORD_LEN}")
         blob = bytearray(cur)
         blob[0:10] = modeled[0:10]
+        blob[10:12] = modeled[10:12]
         blob[14:17] = modeled[14:17]
         blob = bytes(blob)
         self._t.write_reg(REG_PORT, cfg.port + 1, blob)

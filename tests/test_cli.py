@@ -132,24 +132,22 @@ def test_baud_refused_in_expert_mode(rig, capsys):
     assert "stale" in capsys.readouterr().err
 
 
-def test_busoff_refused_in_expert_mode(rig, capsys):
+def test_busoff_allowed_in_expert_mode(rig, capsys):
+    # issue #61: busoff_ms is a real field at b10-11 in BOTH modes
     run(["set-port", "0", "--mode", "expert", "--brp", "9"])
-    assert run(["set-port", "0", "--busoff", "100"]) == 1
-    assert "BRP" in capsys.readouterr().err
+    assert run(["set-port", "0", "--busoff", "100"]) == 0
+    cfg = rig[1].read_port(0)
+    assert cfg.baud_mode.name == "EXPERT" and cfg.busoff_ms == 100
 
 
 def test_expert_to_preset_requires_baud(rig, capsys):
-    run(["set-port", "0", "--mode", "expert", "--brp", "9"])
+    run(["set-port", "0", "--mode", "expert", "--brp", "9", "--busoff", "100"])
     assert run(["set-port", "0", "--mode", "preset"]) == 1
     assert "requires --baud" in capsys.readouterr().err
-    # Bugbot round 2: leaving expert must also restate bus-off — the
-    # unpacked busoff_ms is the old BRP (mode-multiplexed bytes 4-5)
-    assert run(["set-port", "0", "--mode", "preset", "--baud", "500000"]) == 1
-    assert "requires --busoff" in capsys.readouterr().err
-    assert run(["set-port", "0", "--mode", "preset", "--baud", "500000",
-                "--busoff", "0"]) == 0
+    # issue #61: busoff persists across mode switches — only --baud is needed
+    assert run(["set-port", "0", "--mode", "preset", "--baud", "500000"]) == 0
     cfg = rig[1].read_port(0)
-    assert cfg.baud_mode.name == "PRESET" and cfg.busoff_ms == 0
+    assert cfg.baud_mode.name == "PRESET" and cfg.busoff_ms == 100
 
 
 def test_expert_flags_require_expert_mode(rig, capsys):
@@ -186,7 +184,8 @@ def test_ports_expert_shows_timing_not_stale_fields(rig, capsys):
     assert "brp=9 tseg1=5 tseg2=2 sjw=1" in line
     assert "rate=1000000" in line          # 72M / (9 * 8)
     assert "sample=75.0%" in line          # (5+1)/8
-    assert "baud=" not in line and "busoff_ms=" not in line
+    assert "baud=" not in line             # bps field is stale in expert
+    assert "busoff_ms=" in line            # real field at b10-11 (issue #61)
 
 
 def test_ports_expert_zero_brp_shows_na(rig, capsys):
