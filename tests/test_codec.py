@@ -39,14 +39,17 @@ def test_scalar():
 
 
 def test_u16_scalar_encodings_agree_to_15():
-    # issue #3: nibble-swap and plain x0x10 u16 agree for 0..15 (all
-    # captured values); >15 diverges and is UNVERIFIED pending a capture
+    # issues #3/#27: nibble-swap and plain x0x10 u16 agree for 0..15;
+    # >15 LIVE-VERIFIED 2027-01-01 (busoff 100 -> 46 00, BRP 18 -> 21 00)
     from canbridge4.codec import decode_u16_scalar, encode_u16_scalar
     for v in range(16):
         assert encode_u16_scalar(v) == (v << 4).to_bytes(2, "little")
         assert decode_u16_scalar(encode_u16_scalar(v)) == v
-    # pin the CURRENT >15 behavior (ns) so a capture-driven change is explicit
+    # captured >15 values, byte-exact
     assert encode_u16_scalar(100).hex() == "4600"
+    assert encode_u16_scalar(18).hex() == "2100"
+    assert decode_u16_scalar(bytes.fromhex("4600")) == 100
+    assert decode_u16_scalar(bytes.fromhex("2100")) == 18
     assert encode_u16_scalar(18).hex() == "2100"
     assert decode_u16_scalar(encode_u16_scalar(1024)) == 1024
 

@@ -68,10 +68,12 @@ def decode_scalar(byte: int) -> int:
 def encode_u16_scalar(value: int) -> bytes:
     """Encode a scalar in a u16 LE nibble-swapped field (Bus-Off ms / BRP).
 
-    CAVEAT (issue #3): this agrees with a plain x0x10 u16 for values 0..15
-    and diverges above. Every live capture so far used values <= 15, so the
-    >15 layout is UNVERIFIED — do not program >15 trusting either wording
-    until a gated capture (bus-off 100 ms, BRP 18) settles it.
+    LIVE-VERIFIED 2027-01-01 (issues #3/#27): the vendor client wrote
+    Bus-Off 100 ms as ``46 00`` and expert BRP 18 as ``21 00`` — exactly
+    this encoding (nibble-swap per byte + reverse, u32 truncated to 2).
+    The plain-x0x10 alternative (``40 06`` / ``20 01``) is disproven.
+    Agrees with x0x10 for 0..15, which is why earlier captures were
+    ambiguous.
     """
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
         raise ValueError(f"u16 scalar out of range: {value!r}")
