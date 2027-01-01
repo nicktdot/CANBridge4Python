@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from .constants import (DEVICE_ID_WORD, HANDSHAKE_READ, MAX_RULES, REG_FILTER,
                         REG_MIRROR, REG_PORT, REG_REMAP, REG_STATUS,
-                        FILTER_RULE_LEN, PORT_RECORD_LEN, REMAP_RULE_LEN)
+                        FILTER_RULE_LEN, PORT_BUSOFF_MS, PORT_RECORD_LEN,
+                        REMAP_RULE_LEN)
 from .models import Diagnostics, FilterRule, PortConfig, RemapRule
 from .transport import SerialTransport
 
@@ -120,7 +121,8 @@ class CANBridge4:
                 f"port {cfg.port} record length {len(cur)} != {PORT_RECORD_LEN}")
         blob = bytearray(cur)
         blob[0:10] = modeled[0:10]
-        blob[10:12] = modeled[10:12]
+        blob[PORT_BUSOFF_MS:PORT_BUSOFF_MS + 2] = \
+            modeled[PORT_BUSOFF_MS:PORT_BUSOFF_MS + 2]
         blob[14:17] = modeled[14:17]
         blob = bytes(blob)
         self._t.write_reg(REG_PORT, cfg.port + 1, blob)

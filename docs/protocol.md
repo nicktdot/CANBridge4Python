@@ -50,9 +50,14 @@ version field.
 | `0x2` | port records, sub 1..4 = CAN0..CAN3 (20 B) |
 | `0x3` | diagnostic mirrors, sub 1..4 (28 B) |
 | `0x4/0x6/0x8/0xA` | filter tables CAN0..3, sub N = rule N (11 B) |
-| `0x5/0x7/0x9/0xB` | remap tables CAN0..3, sub N = rule N (18 B) |
+| `0x5/0x7/0x9/0xB` | remap tables CAN0..3, sub N = rule N (18 B). The page's port is the TARGET; the rule carries the source port. `0xB` (CAN3) live-verified for add/edit/clear 2027-01-01 |
 | `0x81` | CAN-core status page (4 B) |
-| `0xB` | export/import aggregate |
+
+The config export simply walks these same tables (a full export reads all
+100 slots of every filter/remap table plus the port records); there is **no
+separate export aggregate** at `0xB` — the earlier "collision" concern is
+superseded by the 2027-01-01 capture. The Remap-page export is partial
+(current port's 100 remap rows only); the DEVICE-page export is global.
 
 ## Port record (20 bytes)
 
@@ -98,7 +103,7 @@ unused slot reads `0xFF…` (never written) or zeros (cleared); both mean empty.
 |---|---|
 | b0 | valid ×0x10 |
 | b1 | source ID type ×0x10 |
-| b2 | source frame type ×0x10 |
+| b2 | source frame type, ns scalar; **0 = vendor remap-page default** (the page has no frame selector; live-captured 2027-01-01), else 1 data / 2 remote / 3 both |
 | b3 | destination ID type ×0x10 |
 | b4 | destination frame ×0x10 (2 = remains unchanged, 1 = remote) |
 | b5..8 | source ID, u32 LE ns |
@@ -108,6 +113,13 @@ unused slot reads `0xFF…` (never written) or zeros (cleared); both mean empty.
 
 Remapping applies on **egress**, matched by source port + ID type + frame type +
 ID range → new ID range (range→range; one rule can shift a whole ID block).
+
+Vendor GUI semantics (live-captured 2027-01-01): the Remap page's port selector
+is the **target** port; the source-port field offers CAN0/CAN1/CAN2 and their
+combinations. Source ID is a start/end range; the target end auto-mirrors the
+source count (greyed out). An Apply also zeroes the next rule slot. Edits
+overwrite the slot in place (no pre-clear); deleting a rule and applying an
+empty list writes all-zeros.
 
 ## Diagnostics mirror (reg 3, 28 bytes, partially decoded)
 

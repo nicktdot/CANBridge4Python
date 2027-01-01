@@ -18,13 +18,14 @@ REG_PORT = 0x2                   # sub 1..4 = CAN0..CAN3 port record (20 B)
 REG_MIRROR = 0x3                 # sub 1..4 = CAN0..CAN3 diagnostic mirror (28 B)
 REG_FILTER = {0: 0x4, 1: 0x6, 2: 0x8, 3: 0xA}   # per-port filter table, sub N = rule N (11 B)
 REG_REMAP = {0: 0x5, 1: 0x7, 2: 0x9, 3: 0xB}    # per-port remap table, sub N = rule N (18 B)
-# REG_REMAP[3]=0xB is UNVERIFIED: inherited from an emulator map; live remap
-# writes were proven on reg 0x5 only, and the GUI's reg 0xB reads look like
-# the export aggregate below. See issue #4.
+# REG_REMAP[3]=0xB LIVE-VERIFIED 2027-01-01 (issues #4/#25): vendor-client
+# CAN3 remap add/edit/clear all wrote reg 0xB sub N with read-back verified.
+# The page's port is the TARGET; the rule's src_port field is the source.
 REG_STATUS = 0x81                # CAN-core status page (4 B); echo is "8100"
                                  # (right-padded token, NOT 0x81<<12 — see codec)
-REG_EXPORT = 0xB                 # export/import aggregate — UNVERIFIED, collides
-                                 # with REG_REMAP[3]; unused by the library (#4)
+REG_EXPORT = 0xB                 # alias of REG_REMAP[3]: the config export just
+                                 # walks the normal tables — there is NO separate
+                                 # export aggregate (live-verified 2027-01-01, #25)
 
 PORT_COUNT = 4
 MAX_RULES = 100                  # filter and remap rules per port
@@ -71,7 +72,9 @@ PORT_MODE = 0                    # b0  BaudMode x0x10
 PORT_TSEG1 = 1                   # b1  expert TSEG1 x0x10
 PORT_TSEG2 = 2                   # b2  expert TSEG2 x0x10
 PORT_SJW = 3                     # b3  expert SJW x0x10
-PORT_BUSOFF_BRG = 4              # b4..5 u16 LE ns: Bus-Off ms (preset) | BRP (expert); >15 unverified (#3)
+PORT_BRP = 4                     # b4..5 u16 LE ns: BRP (expert only; zero in preset)
+PORT_BUSOFF_MS = 10              # b10..11 u16 LE ns: Bus-Off recovery ms, BOTH modes
+                                 # (live-verified 2027-01-01, #61; >15 ns proven, #3)
 PORT_BAUD = 6                    # b6..9 u32 LE ns: baud in bps
 # b14 routing/enable, TWO domains — do not mix them:
 #   pre-shift (PortConfig.routing_raw, encode_scalar input): bit P = port P
