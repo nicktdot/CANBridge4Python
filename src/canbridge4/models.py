@@ -30,11 +30,11 @@ class PortConfig:
     forward_to: set[int] = field(default_factory=set)   # destination port indices
     termination: bool = True
     remote_filter: bool = False
-    # Wire bytes 4-5 are MODE-MULTIPLEXED: Bus-Off recovery ms in preset mode,
-    # BRP in expert mode. unpack fills BOTH fields from the same bytes; pack
-    # selects by baud_mode. Never switch baud_mode without setting the fields
-    # of the target mode, or the old mode's value is programmed as the new one.
-    busoff_ms: int = 0                 # preset mode: Bus-Off recovery limit (ms)
+    # Live capture 2027-01-01 (issue #61): busoff_ms lives at wire bytes 10-11
+    # in BOTH modes; bytes 4-5 are BRP (expert only, zero in preset). The old
+    # mode-multiplexed b4-5 model was inferred from a zero value and is
+    # superseded. When switching to EXPERT, set the bit-time fields.
+    busoff_ms: int = 0                 # Bus-Off recovery limit (ms), both modes
     # expert bit-time (used when baud_mode == EXPERT)
     brp: int = 9
     tseg1: int = 13
@@ -51,12 +51,14 @@ class PortConfig:
         self.validate()
         b = bytearray(PORT_RECORD_LEN)
         b[0] = encode_scalar(int(self.baud_mode))
-        b[1] = encode_scalar(self.tseg1)
-        b[2] = encode_scalar(self.tseg2)
-        b[3] = encode_scalar(self.sjw)
-        b[4:6] = encode_u16_scalar(self.brp if self.baud_mode == BaudMode.EXPERT
-                                   else self.busoff_ms)
+        if self.baud_mode == BaudMode.EXPERT:
+            b[1] = encode_scalar(self.tseg1)
+            b[2] = encode_scalar(self.tseg2)
+            b[3] = encode_scalar(self.sjw)
+            b[4:6] = encode_u16_scalar(self.brp)
+        # preset: b1..5 stay zero (the vendor GUI zeroes them on Apply)
         b[6:10] = encode_u32(self.baud)
+        b[10:12] = encode_u16_scalar(self.busoff_ms)
         b[14] = encode_scalar(self.routing_raw())
         b[15] = encode_scalar(int(self.remote_filter))
         b[16] = encode_scalar(int(self.termination))
@@ -69,6 +71,10 @@ class PortConfig:
         mode = BaudMode(decode_scalar(blob[0]))
         routing = decode_scalar(blob[14])
         forward = {q for q in range(4) if q != port and routing & (1 << q)}
+        # expert bit-time fields are undefined on the wire in preset mode
+        # (b1..5 zero) — return the dataclass defaults there, not zeros
+        d = cls(port=port)
+        expert = mode == BaudMode.EXPERT
         return cls(
             port=port,
             baud=decode_u32(blob[6:10]),
@@ -77,11 +83,11 @@ class PortConfig:
             forward_to=forward,
             termination=bool(decode_scalar(blob[16])),
             remote_filter=bool(decode_scalar(blob[15])),
-            busoff_ms=decode_u16_scalar(blob[4:6]),
-            brp=decode_u16_scalar(blob[4:6]),
-            tseg1=decode_scalar(blob[1]),
-            tseg2=decode_scalar(blob[2]),
-            sjw=decode_scalar(blob[3]),
+            busoff_ms=decode_u16_scalar(blob[10:12]),
+            brp=decode_u16_scalar(blob[4:6]) if expert else d.brp,
+            tseg1=decode_scalar(blob[1]) if expert else d.tseg1,
+            tseg2=decode_scalar(blob[2]) if expert else d.tseg2,
+            sjw=decode_scalar(blob[3]) if expert else d.sjw,
         )
 
     def validate(self) -> None:
@@ -90,11 +96,9 @@ class PortConfig:
             raise ValueError(f"baud {self.baud} outside {BAUD_MIN}..{BAUD_MAX}")
         if not 0 <= self.port <= 3:
             raise ValueError("port must be 0..3")
-        # bytes 4-5 are mode-multiplexed: validate busoff_ms only in PRESET;
-        # in EXPERT they hold BRP and busoff_ms is stale by design
-        if self.baud_mode != BaudMode.EXPERT and not 0 <= self.busoff_ms <= 0xFFFF:
-            raise ValueError(
-                f"busoff_ms {self.busoff_ms} outside 0..0xFFFF (preset mode)")
+        # busoff_ms is a real stored field at b10-11 in BOTH modes (issue #61)
+        if not 0 <= self.busoff_ms <= 0xFFFF:
+            raise ValueError(f"busoff_ms {self.busoff_ms} outside 0..0xFFFF")
         for q in self.forward_to:
             if not 0 <= q <= 3:
                 raise ValueError(f"forward_to port {q} outside 0..3")

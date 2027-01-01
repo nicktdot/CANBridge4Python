@@ -153,12 +153,17 @@ def test_port_pack_validates():
     PortConfig(port=0, busoff_ms=0xFFFF).pack()      # boundary ok
 
 
-def test_expert_mode_skips_stale_busoff_validation():
+def test_busoff_validated_and_persisted_in_expert():
     from canbridge4.constants import BaudMode
-    # in EXPERT bytes 4-5 hold BRP; a stale busoff_ms must not block packing
+    # issue #61 supersedes the old mode-multiplexed model: busoff_ms is a
+    # real field (b10-11) in expert mode too — validated, and round-trips
     cfg = PortConfig(port=0, baud_mode=BaudMode.EXPERT, brp=9, tseg1=13,
-                     tseg2=2, sjw=1, busoff_ms=99999)
-    cfg.pack()
+                     tseg2=2, sjw=1, busoff_ms=100)
+    back = PortConfig.unpack(0, cfg.pack())
+    assert back.busoff_ms == 100 and back.brp == 9
+    cfg.busoff_ms = 0x10000
+    with pytest.raises(ValueError):
+        cfg.pack()
 
 
 def test_remap_range_end_enforced():
@@ -211,3 +216,37 @@ def test_raw_integer_id_types_raise_valueerror_not_attributeerror():
     FilterRule(id_type=0, id=0x7FF).pack()      # raw STANDARD boundary ok
     with pytest.raises(ValueError):
         FilterRule(id_type=7, id=0x100).pack()  # invalid type value
+
+
+def test_port_record_matches_live_captures():
+    # issue #61: byte-exact pins of the three 2027-01-01 captured CAN1
+    # records (vendor KM Tools writes, read-back verified on the device).
+    from canbridge4.constants import BaudMode
+    routing = dict(port=1, enabled=True, forward_to={0, 3},
+                   termination=True, remote_filter=True)
+    p1 = PortConfig(baud=500000, baud_mode=BaudMode.PRESET, busoff_ms=100,
+                    **routing)
+    assert p1.pack().hex(" ") == (
+        "00 00 00 00 00 00 02 1a 70 00 46 00 00 00 b0 10 10 00 00 00")
+    p2 = PortConfig(baud=500000, baud_mode=BaudMode.EXPERT, brp=18,
+                    tseg1=13, tseg2=2, sjw=1, busoff_ms=100, **routing)
+    assert p2.pack().hex(" ") == (
+        "10 d0 20 10 21 00 02 1a 70 00 46 00 00 00 b0 10 10 00 00 00")
+    p3 = PortConfig(baud=500000, baud_mode=BaudMode.EXPERT, brp=18,
+                    tseg1=16, tseg2=2, sjw=1, busoff_ms=100, **routing)
+    assert p3.pack().hex(" ") == (
+        "10 01 20 10 21 00 02 1a 70 00 46 00 00 00 b0 10 10 00 00 00")
+    for cfg, blob in ((p1, p1.pack()), (p2, p2.pack()), (p3, p3.pack())):
+        back = PortConfig.unpack(1, blob)
+        assert back.busoff_ms == 100           # b10-11 in BOTH modes
+        assert back.baud == 500000
+        assert back.forward_to == {0, 3}
+    assert PortConfig.unpack(1, p2.pack()).brp == 18
+    assert PortConfig.unpack(1, p3.pack()).tseg1 == 16
+    # busoff range validated in both modes now
+    with pytest.raises(ValueError):
+        PortConfig(port=0, baud=500000, baud_mode=BaudMode.EXPERT, brp=9,
+                   busoff_ms=0x10000).validate()
+    # preset unpack returns expert-field DEFAULTS (undefined on the wire)
+    preset_back = PortConfig.unpack(1, p1.pack())
+    assert (preset_back.brp, preset_back.tseg1) == (9, 13)

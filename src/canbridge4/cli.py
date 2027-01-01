@@ -76,9 +76,9 @@ def cmd_ports(br, args):
         common = (f"enabled={cfg.enabled} forward=[{fwd}] term={cfg.termination} "
                   f"remote_filter={cfg.remote_filter}")
         if cfg.baud_mode == BaudMode.EXPERT:
-            # the bps field is stale in expert mode and bytes 4-5 hold BRP,
-            # so busoff_ms would actually display the prescaler — show the
-            # timing fields, the computed rate and the sample point instead
+            # the bps field is stale in expert mode — show the timing fields,
+            # computed rate and sample point instead. busoff_ms is a real
+            # field at b10-11 in both modes (issue #61), so it is shown too.
             tq = cfg.tseg1 + cfg.tseg2 + 1
             if cfg.brp > 0:
                 rate = str(CAN_CLOCK_HZ // (cfg.brp * tq))
@@ -89,7 +89,7 @@ def cmd_ports(br, args):
                 rate, sp = "N/A", "N/A"
             print(f"CAN{cfg.port}: mode=EXPERT brp={cfg.brp} tseg1={cfg.tseg1} "
                   f"tseg2={cfg.tseg2} sjw={cfg.sjw} rate={rate} "
-                  f"sample={sp} {common}")
+                  f"sample={sp} busoff_ms={cfg.busoff_ms} {common}")
         else:
             print(f"CAN{cfg.port}: baud={cfg.baud} mode={cfg.baud_mode.name} "
                   f"{common} busoff_ms={cfg.busoff_ms}")
@@ -106,13 +106,10 @@ def cmd_set_port(br, args):
             raise ValueError(
                 "--baud cannot be set in expert mode: the bps field is stale "
                 "there; the rate comes from --brp/--tseg1/--tseg2")
-        if args.busoff is not None:
-            raise ValueError(
-                "--busoff cannot be set in expert mode: bytes 4-5 hold BRP")
         if cfg.baud_mode != BaudMode.EXPERT and args.brp is None:
             raise ValueError(
-                "switching to expert mode requires --brp (the preset bus-off "
-                "value must not be inherited as the prescaler)")
+                "switching to expert mode requires --brp (the preset record "
+                "stores no prescaler)")
         for name in ("brp", "tseg1", "tseg2", "sjw"):
             v = getattr(args, name)
             if v is not None:
@@ -126,15 +123,13 @@ def cmd_set_port(br, args):
             raise ValueError(
                 "switching expert->preset requires --baud (the stored bps "
                 "field is stale in expert mode)")
-        if cfg.baud_mode == BaudMode.EXPERT and args.busoff is None:
-            raise ValueError(
-                "switching expert->preset requires --busoff (bytes 4-5 held "
-                "BRP; the unpacked bus-off value is the old prescaler)")
         if args.baud is not None:
             cfg.baud = args.baud
-        if args.busoff is not None:
-            cfg.busoff_ms = args.busoff
         cfg.baud_mode = BaudMode.PRESET
+    # busoff_ms is a real stored field in BOTH modes (issue #61); it persists
+    # across mode switches, so it is applied after the mode branches.
+    if args.busoff is not None:
+        cfg.busoff_ms = args.busoff
     if args.forward is not None:
         cfg.forward_to = _parse_ports(args.forward)
     if args.enable is not None:
@@ -218,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--term", type=_parse_bool)
     sp.add_argument("--remote-filter", dest="remote_filter",
                     type=_parse_bool)
-    sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms), preset mode only")
+    sp.add_argument("--busoff", type=int, help="Bus-Off recovery limit (ms), both modes")
     sp.add_argument("--mode", choices=["preset", "expert"],
                     help="baud mode; switching modes has explicit requirements")
     sp.add_argument("--brp", type=int, help="expert prescaler (1..1024)")
